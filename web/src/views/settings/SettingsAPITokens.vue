@@ -55,6 +55,7 @@ import {
   toolPresetNames,
 } from '../../lib/apiTokens'
 import type { MCPToolDef, SnippetClient, ToolPresetKey } from '../../lib/apiTokens'
+import { copyToClipboard } from '../../lib/clipboard'
 
 const { t, locale } = useI18n()
 const sessionStore = useSessionStore()
@@ -339,14 +340,10 @@ const copyFeedback = ref('')
 let copyTimer = 0
 
 async function copyText(key: string, text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text)
-    copyFeedback.value = key
-    window.clearTimeout(copyTimer)
-    copyTimer = window.setTimeout(() => (copyFeedback.value = ''), 1800)
-  } catch {
-    // 剪贴板不可用(非 https / 权限):静默。明文就摆在页面上,手选复制得了。
-  }
+  if (!(await copyToClipboard(text))) return
+  copyFeedback.value = key
+  window.clearTimeout(copyTimer)
+  copyTimer = window.setTimeout(() => (copyFeedback.value = ''), 1800)
 }
 
 // ─── 使用说明(整段复制给 AI)────────────────────────────────────────────────
