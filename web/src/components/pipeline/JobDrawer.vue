@@ -3,6 +3,7 @@ import { ref, computed, watch, nextTick, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { projectCodeHref } from '../../router'
 import { localizeName } from '../../lib/pipelineLabels'
+import { copyToClipboard } from '../../lib/clipboard'
 import type { PipelineJob, PipelineStage } from '../../api/pipeline'
 import type { Credential } from '../../api/credentials'
 import type { Server } from '../../api/servers'
@@ -406,14 +407,14 @@ const copiedHintKey = ref<string | null>(null)
 let hintCopyTimer: ReturnType<typeof setTimeout> | null = null
 
 async function copyHintPath(key: string, path: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(path)
-    copiedHintKey.value = key
-    if (hintCopyTimer) clearTimeout(hintCopyTimer)
-    hintCopyTimer = setTimeout(() => { copiedHintKey.value = null }, 1600)
-  } catch {
-    // 非安全上下文 / 用户拒权:路径本来就明文显示,可手动选抄。
+  // 共享复制工具自带 execCommand 兜底:普通 http(局域网访问)下也能复制。
+  if (!(await copyToClipboard(path))) {
+    // 真的复制不了:静默,路径本来就明文显示,可手动选抄。
+    return
   }
+  copiedHintKey.value = key
+  if (hintCopyTimer) clearTimeout(hintCopyTimer)
+  hintCopyTimer = setTimeout(() => { copiedHintKey.value = null }, 1600)
 }
 
 onMounted(async () => {

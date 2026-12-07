@@ -15,6 +15,7 @@ import type { VersionInfo, UpdateInfo } from '../../api/version'
 import { getRetentionConfig, setRetentionConfig, type RetentionConfig } from '../../api/retention'
 import { getProxyImageSetting, saveProxyImageSetting } from '../../api/reverseProxy'
 import { HttpError } from '../../api/http'
+import { copyToClipboard } from '../../lib/clipboard'
 import AppButton from '../../components/ui/AppButton.vue'
 
 const { t } = useI18n()
@@ -162,13 +163,13 @@ function pollUntilRestarted(from: string): void {
 }
 
 async function copyCommand(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(dockerCommand.value)
-    copied.value = true
-    window.setTimeout(() => (copied.value = false), 1800)
-  } catch {
-    // 剪贴板不可用(非 https / 权限):静默,用户可手动选中复制。
+  // 共享复制工具自带 execCommand 兜底:普通 http(局域网访问)下也能复制。
+  if (!(await copyToClipboard(dockerCommand.value))) {
+    // 剪贴板不可用(非 https 且兜底也失败):静默,用户可手动选中复制。
+    return
   }
+  copied.value = true
+  window.setTimeout(() => (copied.value = false), 1800)
 }
 
 // ─── 运行数据保留策略 ─────────────────────────────────────────────────────────

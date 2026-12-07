@@ -8,6 +8,7 @@ import { ref, watch, nextTick, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getServerLogs, subscribeServerLogs } from '../../api/servers'
 import { HttpError } from '../../api/http'
+import { copyToClipboard } from '../../lib/clipboard'
 import { useToast } from '../../composables/useToast'
 
 const props = defineProps<{
@@ -106,12 +107,14 @@ function toggleFollow(): void {
 }
 
 async function copyAll(): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(lines.value.join('\n'))
+  // 走共享复制工具:局域网 http 下 navigator.clipboard 不存在,工具内部退回
+  // textarea + execCommand('copy'),那条老路在普通 http 里照样能用。
+  const ok = await copyToClipboard(lines.value.join('\n'))
+  if (ok) {
     toast.success(t('opsContainer.logs.copied'), { detail: t('opsContainer.logs.lineCount', { n: lines.value.length }) })
-  } catch {
-    toast.error(t('opsContainer.copyFailed'), { detail: t('opsContainer.logs.copyFailedDetail') })
+    return
   }
+  toast.error(t('opsContainer.copyFailed'), { detail: t('opsContainer.logs.copyFailedDetail') })
 }
 
 function clearView(): void {

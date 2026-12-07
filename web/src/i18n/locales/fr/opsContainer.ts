@@ -4,7 +4,7 @@ export default {
   cancel: 'Annuler',
   copy: 'Copier',
   copyFailed: 'Échec de la copie',
-  needHttps: 'Nécessite https/localhost',
+  needHttps: 'Nécessite https/localhost : sélectionnez le texte et copiez-le manuellement',
 
   // AiDiagnosisModal.vue
   diag: {
@@ -104,7 +104,7 @@ export default {
     live: 'En direct',
     footHint: 'Exécute docker logs via SSH · historique + tail en direct',
     copied: 'Journaux copiés',
-    copyFailedDetail: 'Navigateur non pris en charge ou absence d\'autorisation du presse-papiers (nécessite https/localhost)',
+    copyFailedDetail: 'Navigateur non pris en charge ou absence d\'autorisation du presse-papiers (nécessite https/localhost); sélectionnez le texte et copiez-le manuellement',
     loadFailedStatus: 'Échec du chargement des journaux ({status})',
     loadFailed: 'Échec du chargement des journaux',
   },

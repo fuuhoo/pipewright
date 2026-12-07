@@ -27,6 +27,9 @@ function legacyCopy(text: string): boolean {
   el.style.left = '0'
   el.style.opacity = '0'
   document.body.appendChild(el)
+  // 先聚焦再全选:部分浏览器只在元素处于焦点状态时把 execCommand('copy') 的内容
+  // 取成当前选区,漏掉 focus() 会复制出上一段选中的东西(甚至空)。
+  el.focus()
   el.select()
   el.setSelectionRange(0, text.length)
   try {

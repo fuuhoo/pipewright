@@ -4,7 +4,7 @@ export default {
   cancel: '취소',
   copy: '복사',
   copyFailed: '복사 실패',
-  needHttps: 'https/localhost 필요',
+  needHttps: 'https/localhost 필요 — 텍스트를 선택해 직접 복사하세요',
 
   // AiDiagnosisModal.vue
   diag: {
@@ -104,7 +104,7 @@ export default {
     live: '실시간',
     footHint: 'SSH로 docker logs 실행 · 기록 + 실시간 tail',
     copied: '로그가 복사되었습니다',
-    copyFailedDetail: '브라우저가 지원하지 않거나 클립보드 권한이 없습니다 (https/localhost 필요)',
+    copyFailedDetail: '브라우저가 지원하지 않거나 클립보드 권한이 없습니다 (https/localhost 필요) — 텍스트를 선택해 직접 복사하세요',
     loadFailedStatus: '로그 로드 실패 ({status})',
     loadFailed: '로그 로드 실패',
   },

@@ -27,6 +27,7 @@
 import { ref, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { DiagnosisDTO, FeedbackVerdict } from '../../api/runs'
+import { copyToClipboard } from '../../lib/clipboard'
 
 const { t } = useI18n()
 import { diagnoseRun, submitDiagnosisFeedback } from '../../api/runs'
@@ -125,14 +126,13 @@ const fixScriptCopied = ref(false)
 async function copyFixScript(): Promise<void> {
   const text = props.diagnosis?.fixScript ?? ''
   if (!text) return
-  try {
-    await navigator.clipboard.writeText(text)
-    fixScriptCopied.value = true
-    setTimeout(() => { fixScriptCopied.value = false }, 1800)
-  } catch {
-    // Clipboard may be unavailable (insecure context / denied) — fail silently;
-    // the script is still visible for manual selection.
+  // 共享复制工具自带 execCommand 兜底:普通 http(局域网访问)下也能复制。
+  if (!(await copyToClipboard(text))) {
+    // 真的复制不了:静默,脚本仍可见,用户可手动选择。
+    return
   }
+  fixScriptCopied.value = true
+  setTimeout(() => { fixScriptCopied.value = false }, 1800)
 }
 
 // ─── Confidence helpers ───────────────────────────────────────────────────────

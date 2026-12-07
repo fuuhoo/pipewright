@@ -4,7 +4,7 @@ export default {
   cancel: 'Abbrechen',
   copy: 'Kopieren',
   copyFailed: 'Kopieren fehlgeschlagen',
-  needHttps: 'Erfordert https/localhost',
+  needHttps: 'Erfordert https/localhost — Text markieren und manuell kopieren',
 
   // AiDiagnosisModal.vue
   diag: {
@@ -104,7 +104,7 @@ export default {
     live: 'Live',
     footHint: 'Führt docker logs über SSH aus · Verlauf + Live-Tail',
     copied: 'Logs kopiert',
-    copyFailedDetail: 'Browser nicht unterstützt oder keine Zwischenablage-Berechtigung (erfordert https/localhost)',
+    copyFailedDetail: 'Browser nicht unterstützt oder keine Zwischenablage-Berechtigung (erfordert https/localhost); Text markieren und manuell kopieren',
     loadFailedStatus: 'Laden der Logs fehlgeschlagen ({status})',
     loadFailed: 'Laden der Logs fehlgeschlagen',
   },

@@ -4,7 +4,7 @@ export default {
   cancel: 'Cancel',
   copy: 'Copy',
   copyFailed: 'Copy failed',
-  needHttps: 'Requires https/localhost',
+  needHttps: 'Requires https/localhost — you can select the text and copy manually',
 
   // AiDiagnosisModal.vue
   diag: {
@@ -104,7 +104,7 @@ export default {
     live: 'Live',
     footHint: 'Runs docker logs over SSH · history + live tail',
     copied: 'Logs copied',
-    copyFailedDetail: 'Browser unsupported or no clipboard permission (requires https/localhost)',
+    copyFailedDetail: 'Browser unsupported or no clipboard permission (requires https/localhost); select the text and copy manually',
     loadFailedStatus: 'Failed to load logs ({status})',
     loadFailed: 'Failed to load logs',
   },

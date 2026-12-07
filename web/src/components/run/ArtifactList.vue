@@ -12,6 +12,7 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ArtifactDTO, ArtifactType } from '../../api/runs'
+import { copyToClipboard } from '../../lib/clipboard'
 
 const { t } = useI18n()
 
@@ -87,14 +88,14 @@ const copiedId = ref<string | null>(null)
 let copyTimer: ReturnType<typeof setTimeout> | null = null
 
 async function copyReference(a: ArtifactDTO): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(a.reference)
-    copiedId.value = a.id
-    if (copyTimer) clearTimeout(copyTimer)
-    copyTimer = setTimeout(() => { copiedId.value = null }, 1600)
-  } catch {
-    // Clipboard unavailable (insecure context / denied) — silent; ref still visible to select.
+  // 共享复制工具自带 execCommand 兜底:普通 http(局域网访问)下也能复制。
+  if (!(await copyToClipboard(a.reference))) {
+    // 真的复制不了(insecure context 且兜底也失败):静默,ref 仍可见可手选。
+    return
   }
+  copiedId.value = a.id
+  if (copyTimer) clearTimeout(copyTimer)
+  copyTimer = setTimeout(() => { copiedId.value = null }, 1600)
 }
 </script>
 

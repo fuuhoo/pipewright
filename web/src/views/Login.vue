@@ -14,6 +14,7 @@ import { listProjects } from '../api/projects'
 import { isOnboardingDismissed } from '../composables/useOnboarding'
 import { useSessionStore } from '../stores/session'
 import { oauthErrorKey, oauthErrorShowsRawCode } from '../lib/oauthReason'
+import { copyToClipboard } from '../lib/clipboard'
 
 const router = useRouter()
 const route = useRoute()
@@ -59,17 +60,17 @@ function closeResetHelp(): void {
 }
 
 async function copyResetCmd(cmd: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(cmd)
-    copiedCmd.value = cmd
-    window.clearTimeout(copiedTimer)
-    copiedTimer = window.setTimeout(() => {
-      copiedCmd.value = ''
-      copiedTimer = 0
-    }, 1600)
-  } catch {
-    // 非安全上下文(clipboard 不可用):命令本身已可读可手选,静默即可。
+  // 共享复制工具自带 execCommand 兜底:普通 http(局域网访问)下也能复制。
+  if (!(await copyToClipboard(cmd))) {
+    // 非安全上下文且兜底也失败:命令本身已可读可手选,静默即可。
+    return
   }
+  copiedCmd.value = cmd
+  window.clearTimeout(copiedTimer)
+  copiedTimer = window.setTimeout(() => {
+    copiedCmd.value = ''
+    copiedTimer = 0
+  }, 1600)
 }
 
 function onEscape(e: KeyboardEvent): void {

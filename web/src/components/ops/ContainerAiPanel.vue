@@ -8,6 +8,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AiOpsPanel from './AiOpsPanel.vue'
 import type { CommandContext } from '../../api/aiOps'
+import { copyToClipboard } from '../../lib/clipboard'
 import { useToast } from '../../composables/useToast'
 
 defineProps<{ context: CommandContext }>()
@@ -27,12 +28,13 @@ const CONTAINER_CHIPS = computed(() => [
 ])
 
 async function copyCommand(command: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(command)
+  // 共享复制工具:普通 http(局域网访问)下没有 navigator.clipboard,内部会退回
+  // textarea + execCommand('copy'),不该在这里直接抛「需 https」把路堵死。
+  if (await copyToClipboard(command)) {
     toast.success(t('opsContainer.ai.cmdCopied'), { detail: t('opsContainer.ai.cmdCopiedDetail') })
-  } catch {
-    toast.error(t('opsContainer.copyFailed'), { detail: t('opsContainer.needHttps') })
+    return
   }
+  toast.error(t('opsContainer.copyFailed'), { detail: t('opsContainer.needHttps') })
 }
 </script>
 

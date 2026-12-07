@@ -8,6 +8,7 @@ import { useI18n } from 'vue-i18n'
 import { diagnoseContainer, type ContainerDiagnosis } from '../../api/containers'
 import { HttpError } from '../../api/http'
 import { aiUsageParts } from '../../lib/aiUsage'
+import { copyToClipboard } from '../../lib/clipboard'
 import { useToast } from '../../composables/useToast'
 
 const props = defineProps<{ serverId: string; containerName: string }>()
@@ -45,12 +46,12 @@ async function run(): Promise<void> {
 
 async function copyScript(): Promise<void> {
   if (!diag.value?.fixScript) return
-  try {
-    await navigator.clipboard.writeText(diag.value.fixScript)
+  // 同上:普通 http 下走 execCommand 兜底,复制失败才报「需 https」。
+  if (await copyToClipboard(diag.value.fixScript)) {
     toast.success(t('opsContainer.diag.scriptCopied'))
-  } catch {
-    toast.error(t('opsContainer.copyFailed'), { detail: t('opsContainer.needHttps') })
+    return
   }
+  toast.error(t('opsContainer.copyFailed'), { detail: t('opsContainer.needHttps') })
 }
 
 void run()

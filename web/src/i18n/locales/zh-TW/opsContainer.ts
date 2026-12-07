@@ -4,7 +4,7 @@ export default {
   cancel: '取消',
   copy: '複製',
   copyFailed: '複製失敗',
-  needHttps: '需 https/localhost',
+  needHttps: '需 https/localhost,可手動選取文字複製',
 
   // AiDiagnosisModal.vue
   diag: {
@@ -104,7 +104,7 @@ export default {
     live: '即時',
     footHint: '經 SSH 執行 docker logs · 歷史 + 即時 tail',
     copied: '日誌已複製',
-    copyFailedDetail: '瀏覽器不支援或無剪貼簿權限(需 https/localhost)',
+    copyFailedDetail: '瀏覽器不支援或無剪貼簿權限(需 https/localhost);可手動選取文字複製',
     loadFailedStatus: '載入日誌失敗({status})',
     loadFailed: '載入日誌失敗',
   },

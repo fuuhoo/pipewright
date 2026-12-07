@@ -19,6 +19,7 @@ import {
   type UnmatchedPolicy,
 } from '../api/triggers'
 import { HttpError } from '../api/http'
+import { copyToClipboard } from '../lib/clipboard'
 import CronPanel from './CronPanel.vue'
 import EnvironmentsPanel from './EnvironmentsPanel.vue'
 import ConcurrencyPanel from './ConcurrencyPanel.vue'
@@ -97,28 +98,11 @@ function clearCopyFeedback(): void {
 }
 
 async function copyText(text: string, target: CopyTarget): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text)
-    clearCopyFeedback()
-    copiedTarget.value = target
-    copyTimer = setTimeout(() => { copiedTarget.value = null }, 2200)
-  } catch {
-    const el = document.createElement('textarea')
-    el.value = text
-    el.style.position = 'fixed'
-    el.style.opacity = '0'
-    document.body.appendChild(el)
-    el.focus()
-    el.select()
-    try {
-      document.execCommand('copy')
-      clearCopyFeedback()
-      copiedTarget.value = target
-      copyTimer = setTimeout(() => { copiedTarget.value = null }, 2200)
-    } finally {
-      document.body.removeChild(el)
-    }
-  }
+  // 共享复制工具:安全上下文走 navigator.clipboard,普通 http 退回 execCommand 兜底。
+  if (!(await copyToClipboard(text))) return
+  clearCopyFeedback()
+  copiedTarget.value = target
+  copyTimer = setTimeout(() => { copiedTarget.value = null }, 2200)
 }
 
 const revealedSecret = ref<string | null>(null)

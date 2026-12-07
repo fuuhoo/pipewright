@@ -4,7 +4,7 @@ export default {
   cancel: 'Cancelar',
   copy: 'Copiar',
   copyFailed: 'Error al copiar',
-  needHttps: 'Requiere https/localhost',
+  needHttps: 'Requiere https/localhost: selecciona el texto y cópialo manualmente',
 
   // AiDiagnosisModal.vue
   diag: {
@@ -104,7 +104,7 @@ export default {
     live: 'En vivo',
     footHint: 'Ejecuta docker logs por SSH · historial + tail en vivo',
     copied: 'Registros copiados',
-    copyFailedDetail: 'Navegador no compatible o sin permiso de portapapeles (requiere https/localhost)',
+    copyFailedDetail: 'Navegador no compatible o sin permiso de portapapeles (requiere https/localhost); selecciona el texto y cópialo manualmente',
     loadFailedStatus: 'Error al cargar los registros ({status})',
     loadFailed: 'Error al cargar los registros',
   },
