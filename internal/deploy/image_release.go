@@ -155,6 +155,12 @@ func (s *service) activateImageOne(ctx context.Context, srv *target.Server, a ru
 		}
 	}
 
+	// 起容器成功后再回读一次 StartedAt:docker run 退出 0 不代表容器活着,
+	// 这行是「这次部署真的换上了新容器」最直观的证据(读不到不改变结果)。
+	inspectCtx, inspectCancel := context.WithTimeout(ctx, 10*time.Second)
+	s.logContainerStarted(inspectCtx, srv.ID, st.name)
+	inspectCancel()
+
 	finish := time.Now().UTC()
 	res.Status = run.TargetSuccess
 	if hc.enabled() {
@@ -228,6 +234,18 @@ func (s *service) fleetRollbackImageOne(ctx context.Context, srv *target.Server,
 		return
 	}
 	res.Message = "蓝绿:其它机切换失败,本机已回滚到上一镜像(机群级原子性:要么全切要么全退)"
+}
+
+// logContainerStarted 回读容器 StartedAt 并写一行部署日志:一眼看出容器是否真的重启了。
+// 只读诊断,读不到 / 解析失败都静默跳过,绝不影响部署结果。
+func (s *service) logContainerStarted(ctx context.Context, serverID, name string) {
+	out, err := s.exec(ctx, serverID, []string{"docker", "inspect", "--format", "{{.State.StartedAt}}", name})
+	if err != nil || out == nil || out.ExitCode != 0 {
+		return
+	}
+	if ts := strings.TrimSpace(out.Stdout); ts != "" {
+		cmdLogFrom(ctx)(cmdStreamStdout, "· 容器 "+name+" 启动于 "+ts)
+	}
 }
 
 // readContainerImage 读同名容器当前所用镜像(docker inspect);无容器 / 读失败 → ""。

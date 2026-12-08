@@ -914,16 +914,16 @@ func New(webFS fs.FS, authn auth.Authenticator, opts ...Option) http.Handler {
 		// SSH 部署执行(Story 4.2 / FR-10):认证 + CSRF(写方法)。dep 为 nil → 503。
 		// 取 run + 产物 + 服务器 → deploy.Deploy(逐机经 SSH 执行部署命令,array 不拼 shell)
 		// → 据结果更新 run 终态 → 返回填好的 targets。部署执行失败不 500(每机 status=failed)。
-		ar.Post("/runs/{id}/deploy", makeDeployRunHandler(o.deployer, rs))
+		ar.Post("/runs/{id}/deploy", makeDeployRunHandler(o.deployer, rs, o.secretSource))
 		// 仅重试失败目标(Story 4.5 / FR-13):认证 + CSRF(写方法)。dep 为 nil → 503。
 		// 取 run 当前 failed/rolled_back 目标 → 复用产物 + 配置并行重跑 → 逐目标 upsert(成功机不动)
 		// → 重算 run 终态 → 返回全量最新 targets。run 非失败 / 无失败目标 → 422;不存在 → 404。
 		// 重试执行失败不 500(被重试目标 status=failed)。比 /deploy 多一段,不会被吞。
-		ar.Post("/runs/{id}/deploy/retry", makeRetryDeployHandler(o.deployer, rs))
+		ar.Post("/runs/{id}/deploy/retry", makeRetryDeployHandler(o.deployer, rs, o.secretSource))
 		// 交互式分批部署(P0 · 对标云效 firstBatchPause):续发暂停中的其余 pending / 中止保留旧版本。
 		// 认证 + CSRF。比 /deploy 多一段,不会被吞。dep 为 nil → 503。
-		ar.Post("/runs/{id}/deploy/continue", makeContinueDeployHandler(o.deployer, rs))
-		ar.Post("/runs/{id}/deploy/abort", makeAbortDeployHandler(o.deployer, rs))
+		ar.Post("/runs/{id}/deploy/continue", makeContinueDeployHandler(o.deployer, rs, o.secretSource))
+		ar.Post("/runs/{id}/deploy/abort", makeAbortDeployHandler(o.deployer, rs, o.secretSource))
 		// 部署前备份的列表与恢复:列表只读;恢复是写操作(认证 + CSRF + 审计)。
 		// 部署目录 / 重启命令取自该次部署记录,恢复请求体不带任何命令(见 deploy/backup.go)。
 		ar.Get("/runs/{id}/targets/{serverId}/backups", makeListDeployBackupsHandler(o.deployer))

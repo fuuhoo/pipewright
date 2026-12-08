@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -99,6 +101,35 @@ func toHealthCheck(h *healthCheckDTO) *deploy.HealthCheck {
 	}
 }
 
+// manualDeployLog 给手工部署链路(运行详情里的部署 / 重试 / 续发 / 中止)挂一份运行级日志
+// (stepOrdinal -1):目标机上执行的命令与输出、逐台结果都写进 run_logs,get_run_logs /
+// 运行终端与流水线部署节点的「$ 命令 + 输出」同口径,不再只能上机翻 journal。
+//
+// 流水线部署节点由 step sink 脱敏;手工部署没有 sink,这里用该 run 的 Masker 补上同一道。
+// 写日志一律用去取消的 ctx:客户端断开后部署结果仍要落库,否则最需要的那几行反而丢了。
+func manualDeployLog(ctx context.Context, runSvc run.Service, secrets *RunSecretSource, runID string) (context.Context, deploy.CmdLogFunc) {
+	logCtx := context.WithoutCancel(ctx)
+	scrub := func(s string) string { return s }
+	if secrets != nil {
+		scrub = secrets.MaskerForRun(logCtx, runID).Scrub
+	}
+	appendLine := func(stream, text string) {
+		_, _ = runSvc.AppendLog(logCtx, runID, stream, -1, scrub(text))
+	}
+	return deploy.WithCmdLog(ctx, appendLine), appendLine
+}
+
+// logManualDeployTargets 逐台把部署结果写进运行日志(成功 stdout、失败/回滚 stderr)。
+func logManualDeployTargets(logLine deploy.CmdLogFunc, results []deploy.TargetResult) {
+	for _, t := range results {
+		stream := "stdout"
+		if t.Status != run.TargetSuccess && t.Status != run.TargetPending {
+			stream = "stderr"
+		}
+		logLine(stream, fmt.Sprintf("· %s:%s — %s", t.ServerName, t.Status, t.Message))
+	}
+}
+
 // deployResponse 是 POST /api/runs/{id}/deploy 响应体:本期同步执行,返回填好的 targets 数组。
 type deployResponse struct {
 	Targets []targetDTO `json:"targets"`
@@ -111,7 +142,7 @@ type deployResponse struct {
 //
 // run 不存在 → 404;run 非成功 / 无该产物 / 服务器不存在 / 未指定服务器 → 422(人读)。
 // **部署执行失败不 500**:每机 status=failed 记录,整体 200(由 deploy.Deploy 保证不上抛执行错误)。
-func makeDeployRunHandler(svc deploy.Service, runSvc run.Service) http.HandlerFunc {
+func makeDeployRunHandler(svc deploy.Service, runSvc run.Service, secrets *RunSecretSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if svc == nil || runSvc == nil {
 			writeError(w, http.StatusServiceUnavailable, "internal", "部署服务未初始化")
@@ -126,7 +157,9 @@ func makeDeployRunHandler(svc deploy.Service, runSvc run.Service) http.HandlerFu
 			return
 		}
 
-		results, err := svc.Deploy(r.Context(), deploy.DeployInput{
+		dctx, logLine := manualDeployLog(r.Context(), runSvc, secrets, id)
+		logLine("stdout", fmt.Sprintf("· 手工部署开始(产物 %s → %d 台主机)", req.ArtifactID, len(req.ServerIDs)))
+		results, err := svc.Deploy(dctx, deploy.DeployInput{
 			RunID:       id,
 			ArtifactID:  req.ArtifactID,
 			ServerIDs:   req.ServerIDs,
@@ -135,9 +168,11 @@ func makeDeployRunHandler(svc deploy.Service, runSvc run.Service) http.HandlerFu
 			Strategy:    req.Strategy,
 		})
 		if err != nil {
+			logLine("stderr", "手工部署失败:"+err.Error())
 			writeDeployError(w, err)
 			return
 		}
+		logManualDeployTargets(logLine, results)
 
 		// 部署后回读权威持久化结果(填 run-detail targets slot 同源);保证响应与详情一致。
 		targets, lerr := runSvc.ListDeployTargets(r.Context(), id)
@@ -192,7 +227,7 @@ type retryDeployRequest struct {
 //
 // run 不存在 → 404;run 非失败 / 无失败目标 / 未部署过 / 无该产物 / 服务器不存在 → 422(人读)。
 // **重试执行失败不 500**:被重试目标 status=failed 记录,整体 200(由 deploy.RetryFailed 保证不上抛执行错误)。
-func makeRetryDeployHandler(svc deploy.Service, runSvc run.Service) http.HandlerFunc {
+func makeRetryDeployHandler(svc deploy.Service, runSvc run.Service, secrets *RunSecretSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if svc == nil || runSvc == nil {
 			writeError(w, http.StatusServiceUnavailable, "internal", "部署服务未初始化")
@@ -207,7 +242,9 @@ func makeRetryDeployHandler(svc deploy.Service, runSvc run.Service) http.Handler
 			return
 		}
 
-		results, err := svc.RetryFailed(r.Context(), deploy.RetryInput{
+		dctx, logLine := manualDeployLog(r.Context(), runSvc, secrets, id)
+		logLine("stdout", "· 手工重试失败部署目标开始")
+		results, err := svc.RetryFailed(dctx, deploy.RetryInput{
 			RunID:       id,
 			ArtifactID:  req.ArtifactID,
 			ServerIDs:   req.ServerIDs,
@@ -215,9 +252,11 @@ func makeRetryDeployHandler(svc deploy.Service, runSvc run.Service) http.Handler
 			HealthCheck: toHealthCheck(req.HealthCheck),
 		})
 		if err != nil {
+			logLine("stderr", "手工重试部署失败:"+err.Error())
 			writeDeployError(w, err)
 			return
 		}
+		logManualDeployTargets(logLine, results)
 
 		// 重试后回读权威持久化结果(与 run-detail targets slot 同源);保证响应与详情一致。
 		targets, lerr := runSvc.ListDeployTargets(r.Context(), id)
@@ -245,7 +284,7 @@ type continueDeployRequest struct {
 // makeContinueDeployHandler 返回 POST /api/runs/{id}/deploy/continue handler(认证 + CSRF)。
 // 续发交互式分批部署中暂停(pending)的其余目标。run/产物/服务器定位类错误 → 404/422;
 // 执行失败不 500(目标置 failed,整体 200)。
-func makeContinueDeployHandler(svc deploy.Service, runSvc run.Service) http.HandlerFunc {
+func makeContinueDeployHandler(svc deploy.Service, runSvc run.Service, secrets *RunSecretSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if svc == nil || runSvc == nil {
 			writeError(w, http.StatusServiceUnavailable, "internal", "部署服务未初始化")
@@ -258,7 +297,9 @@ func makeContinueDeployHandler(svc deploy.Service, runSvc run.Service) http.Hand
 			writeError(w, http.StatusBadRequest, "bad_request", "请求体格式错误")
 			return
 		}
-		results, err := svc.ContinueDeploy(r.Context(), deploy.ContinueInput{
+		dctx, logLine := manualDeployLog(r.Context(), runSvc, secrets, id)
+		logLine("stdout", "· 续发分批部署的其余主机开始")
+		results, err := svc.ContinueDeploy(dctx, deploy.ContinueInput{
 			RunID:       id,
 			ArtifactID:  req.ArtifactID,
 			Config:      req.DeployConfig,
@@ -266,9 +307,11 @@ func makeContinueDeployHandler(svc deploy.Service, runSvc run.Service) http.Hand
 			Strategy:    req.Strategy,
 		})
 		if err != nil {
+			logLine("stderr", "续发其余主机失败:"+err.Error())
 			writeDeployError(w, err)
 			return
 		}
+		logManualDeployTargets(logLine, results)
 		targets, lerr := runSvc.ListDeployTargets(r.Context(), id)
 		if lerr != nil {
 			out := make([]targetDTO, 0, len(results))
@@ -284,18 +327,22 @@ func makeContinueDeployHandler(svc deploy.Service, runSvc run.Service) http.Hand
 
 // makeAbortDeployHandler 返回 POST /api/runs/{id}/deploy/abort handler(认证 + CSRF)。
 // 中止交互式分批部署:pending 目标标记为已中止(保留旧版本),不触碰已部署批次。
-func makeAbortDeployHandler(svc deploy.Service, runSvc run.Service) http.HandlerFunc {
+func makeAbortDeployHandler(svc deploy.Service, runSvc run.Service, secrets *RunSecretSource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if svc == nil || runSvc == nil {
 			writeError(w, http.StatusServiceUnavailable, "internal", "部署服务未初始化")
 			return
 		}
 		id := chi.URLParam(r, "id")
+		_, logLine := manualDeployLog(r.Context(), runSvc, secrets, id)
 		results, err := svc.AbortDeploy(r.Context(), deploy.AbortInput{RunID: id})
 		if err != nil {
+			logLine("stderr", "中止分批部署失败:"+err.Error())
 			writeDeployError(w, err)
 			return
 		}
+		logLine("stdout", "· 已中止分批部署:其余主机保留旧版本")
+		logManualDeployTargets(logLine, results)
 		targets, lerr := runSvc.ListDeployTargets(r.Context(), id)
 		if lerr != nil {
 			out := make([]targetDTO, 0, len(results))

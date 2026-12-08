@@ -140,6 +140,24 @@ func TestDeployEndpointFillsTargetsSlot(t *testing.T) {
 		t.Fatalf("serverName = %v, want web-prod-1", tg["serverName"])
 	}
 
+	// 手工部署把过程写进 run 日志(运行级 step -1),不再是一步都没日志。
+	lines, err := rsvc.GetLogs(context.Background(), r.ID, 0)
+	if err != nil {
+		t.Fatalf("读 run 日志: %v", err)
+	}
+	var joined strings.Builder
+	for _, l := range lines {
+		joined.WriteString(l.Text + "\n")
+	}
+	for _, want := range []string{"手工部署开始", "web-prod-1:success"} {
+		if !strings.Contains(joined.String(), want) {
+			t.Fatalf("run 日志缺 %q:\n%s", want, joined.String())
+		}
+	}
+	if strings.Contains(joined.String(), "LEAKMARKER") {
+		t.Fatalf("run 日志泄漏凭据明文")
+	}
+
 	// run-detail targets slot 被填(非 null,数组)。
 	dto := waitRunStatus(t, client, srv, csrf, r.ID, run.StatusSuccess)
 	rawTargets, ok := dto["targets"]
