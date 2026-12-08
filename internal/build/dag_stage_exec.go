@@ -1019,7 +1019,11 @@ func (b *Builder) fillWorkspace(ctx context.Context, r *run.Run, proj *project.P
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return "", run.ErrCanceled
 		}
-		_ = rep.Log(ctx, streamStderr, "源码克隆失败(鉴权/网络/ref 不存在或被 SSRF 拒绝)")
+		failMsg := "源码克隆失败(鉴权/网络/ref 不存在或被 SSRF 拒绝)"
+		if strings.TrimSpace(r.Trigger.Commit) != "" {
+			failMsg += ",触发提交 " + shortCommit(r)
+		}
+		_ = rep.Log(ctx, streamStderr, failMsg)
 		return "", ErrBuildFailed
 	}
 	commitTag := "latest"
@@ -1028,6 +1032,11 @@ func (b *Builder) fillWorkspace(ctx context.Context, r *run.Run, proj *project.P
 		if b.recordCommit != nil {
 			b.recordCommit(ctx, r.ID, resolved.CommitShort)
 		}
+		line := "· 已检出 " + resolved.CommitShort
+		if resolved.CommitSubject != "" {
+			line += " " + resolved.CommitSubject
+		}
+		_ = rep.Log(ctx, streamStdout, line)
 	}
 	return commitTag, nil
 }
@@ -1500,13 +1509,13 @@ func gitSourceLogLines(jb pipeline.Job, r *run.Run, proj *project.Project) []str
 		}
 		branchLine += "   · 提交:" + commit
 	} else {
-		branchLine += "   · 提交:构建阶段克隆时解析 HEAD"
+		branchLine += "   · 提交:未指定(构建阶段克隆后按 HEAD 解析,实际提交见构建日志「已检出」一行)"
 	}
 	lines = append(lines, branchLine)
 	if cred != "" {
 		lines = append(lines, "· 凭据:已绑定(经保险库,绝不回显)")
 	}
-	lines = append(lines, "· 实际克隆在构建阶段各 job 工作区执行(go-git 浅克隆)")
+	lines = append(lines, "· 克隆执行于构建阶段各 job 工作区:未指定提交时为浅克隆,指定后为全量克隆并检出")
 	if len(lines) == 0 {
 		lines = append(lines, fmt.Sprintf("· %s(git_source)", jb.Name))
 	}

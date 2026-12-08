@@ -334,7 +334,11 @@ func (b *Builder) Run(ctx context.Context, r *run.Run, sink run.StepSink) error 
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return b.cancelAt(ctx, sink, 0)
 		}
-		_ = sink.Log(ctx, streamStderr, 0, "源码克隆失败(鉴权/网络/ref 不存在或被 SSRF 拒绝)")
+		failMsg := "源码克隆失败(鉴权/网络/ref 不存在或被 SSRF 拒绝)"
+		if strings.TrimSpace(r.Trigger.Commit) != "" {
+			failMsg += ",触发提交 " + shortCommit(r)
+		}
+		_ = sink.Log(ctx, streamStderr, 0, failMsg)
 		return b.failStep(ctx, sink, 0, "源码克隆失败:"+cerr.Error())
 	}
 	if resolved != nil && resolved.CommitShort != "" && b.recordCommit != nil {
@@ -344,7 +348,11 @@ func (b *Builder) Run(ctx context.Context, r *run.Run, sink run.StepSink) error 
 	if commitTag == "" {
 		commitTag = "latest"
 	}
-	_ = sink.Log(ctx, streamStdout, 0, "已克隆 "+proj.RepoURL+" @ "+commitTag)
+	cloneLine := "已克隆 " + proj.RepoURL + " @ " + commitTag
+	if resolved != nil && resolved.CommitSubject != "" {
+		cloneLine += " " + resolved.CommitSubject
+	}
+	_ = sink.Log(ctx, streamStdout, 0, cloneLine)
 	if err := sink.StepDone(ctx, 0, run.StepSuccess); err != nil {
 		return err
 	}
