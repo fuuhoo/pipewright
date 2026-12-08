@@ -214,7 +214,8 @@ groupId 可选,把项目归进某个资源分组;defaultBranch 可选。返回�
 		mcp.AddTool(s, &mcp.Tool{
 			Name: "trigger_run",
 			Description: `触发一次构建运行,立即返回运行详情(status 通常为 queued),不等构建结束 —— 之后用 get_run 轮询状态、get_run_logs 看日志。
-branch 留空则用项目默认分支。params 是运行参数键值表,项目定义了参数类型时(必填/枚举/类型)会在此刻校验,非法直接报错、不会创建运行。
+branch 留空则用项目默认分支。commit 可填完整或短 sha(平台记录的多为 7 位短 sha,短 sha 也能检出);tag 与 commit 二选一,同时给会被 422 拒绝,tag 由平台解析成对应提交。
+serverId 只在流水线配置了候选主机时使用(须是候选之一,否则 422),留空表示不指定。params 是运行参数键值表,项目定义了参数类型时(必填/枚举/类型)会在此刻校验,非法直接报错、不会创建运行。
 重要:项目若从未配置过流水线,平台会按默认空流水线跑,阶段里没有任务,结果是「成功但什么都没做」的假绿灯 —— 先调 set_pipeline 再触发。`,
 			Annotations: annotations("触发运行", false),
 		}, func(ctx context.Context, _ *mcp.CallToolRequest, in triggerRunInput) (*mcp.CallToolResult, any, error) {
@@ -222,7 +223,7 @@ branch 留空则用项目默认分支。params 是运行参数键值表,项目�
 			if err != nil {
 				return nil, nil, err
 			}
-			body := map[string]any{"branch": in.Branch, "commit": in.Commit}
+			body := map[string]any{"branch": in.Branch, "commit": in.Commit, "tag": in.Tag, "serverId": in.ServerID}
 			if len(in.Params) > 0 {
 				body["params"] = in.Params
 			}
@@ -334,7 +335,9 @@ type listBuildEnvsInput struct {
 type triggerRunInput struct {
 	ProjectID string            `json:"projectId" jsonschema:"要触发运行的项目 id"`
 	Branch    string            `json:"branch,omitempty" jsonschema:"构建分支,留空用项目默认分支"`
-	Commit    string            `json:"commit,omitempty" jsonschema:"锁定到具体 commit;一般不填"`
+	Commit    string            `json:"commit,omitempty" jsonschema:"锁定到具体提交,完整 sha 或短 sha 均可;与 tag 互斥"`
+	Tag       string            `json:"tag,omitempty" jsonschema:"按 tag 触发,平台解析成对应提交;与 commit 互斥"`
+	ServerID  string            `json:"serverId,omitempty" jsonschema:"部署目标主机 id,须是流水线配置的候选主机;留空不指定"`
 	Params    map[string]string `json:"params,omitempty" jsonschema:"运行参数键值表,会注入构建容器环境变量;项目有参数定义时按定义校验"`
 }
 

@@ -695,7 +695,7 @@ func TestMCP_ProjectAndPipelineFlow(t *testing.T) {
 
 	t.Run("trigger_run 到 cancel_run", func(t *testing.T) {
 		var triggered map[string]any
-		call(t, session, "trigger_run", map[string]any{"projectId": "p2", "params": map[string]string{"K": "V"}}, &triggered)
+		call(t, session, "trigger_run", map[string]any{"projectId": "p2", "params": map[string]string{"K": "V"}, "tag": "v1.2.3", "serverId": "srv-1"}, &triggered)
 		if triggered["id"] != "r1" {
 			t.Fatalf("触发没回运行详情: %+v", triggered)
 		}
@@ -728,16 +728,16 @@ func TestMCP_ProjectAndPipelineFlow(t *testing.T) {
 	// 逐笔核对内部调用:方法/路径/查询串/令牌。这套工具的全部价值就落在「以调用方身份打 REST」。
 	want := []struct {
 		method, path, query string
-		contains            string // 请求体里应含的片段
+		contains            []string // 请求体里应含的片段
 	}{
-		{http.MethodGet, "/api/projects", "page=1&pageSize=50", ""},
-		{http.MethodPost, "/api/projects", "", `"name":"新项目"`},
-		{http.MethodPost, "/api/projects/p2/pipeline/import", "", `"save":true`},
-		{http.MethodGet, "/api/build-envs", "language=node", ""},
-		{http.MethodPost, "/api/projects/p2/runs", "", `"params":{"K":"V"}`},
-		{http.MethodGet, "/api/runs/r1", "", ""},
-		{http.MethodGet, "/api/runs/r1/logs", "sinceSeq=0", ""},
-		{http.MethodPost, "/api/runs/r1/cancel", "", ""},
+		{http.MethodGet, "/api/projects", "page=1&pageSize=50", nil},
+		{http.MethodPost, "/api/projects", "", []string{`"name":"新项目"`}},
+		{http.MethodPost, "/api/projects/p2/pipeline/import", "", []string{`"save":true`}},
+		{http.MethodGet, "/api/build-envs", "language=node", nil},
+		{http.MethodPost, "/api/projects/p2/runs", "", []string{`"params":{"K":"V"}`, `"tag":"v1.2.3"`, `"serverId":"srv-1"`}},
+		{http.MethodGet, "/api/runs/r1", "", nil},
+		{http.MethodGet, "/api/runs/r1/logs", "sinceSeq=0", nil},
+		{http.MethodPost, "/api/runs/r1/cancel", "", nil},
 	}
 	if len(api.calls) != len(want) {
 		t.Fatalf("内部调用笔数 %d,期望 %d: %+v", len(api.calls), len(want), api.calls)
@@ -754,8 +754,10 @@ func TestMCP_ProjectAndPipelineFlow(t *testing.T) {
 		if c.clientAddr == "" {
 			t.Fatalf("第 %d 笔内部调用没带来源地址", i)
 		}
-		if w.contains != "" && !strings.Contains(c.body, w.contains) {
-			t.Fatalf("第 %d 笔请求体缺 %q: %s", i, w.contains, c.body)
+		for _, frag := range w.contains {
+			if !strings.Contains(c.body, frag) {
+				t.Fatalf("第 %d 笔请求体缺 %q: %s", i, frag, c.body)
+			}
 		}
 	}
 }
