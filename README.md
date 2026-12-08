@@ -88,7 +88,7 @@
 curl -fsSL https://raw.githubusercontent.com/fuuhoo/pipewright/master/install.sh | sh
 
 # 钉版本 / 自定义目录 / Linux 顺带自动装 Docker:
-VERSION=v0.26.1 INSTALL_DIR=$HOME/.local/bin INSTALL_DOCKER=1 \
+VERSION=v0.28.0 INSTALL_DIR=$HOME/.local/bin INSTALL_DOCKER=1 \
   sh -c "$(curl -fsSL https://raw.githubusercontent.com/fuuhoo/pipewright/master/install.sh)"
 
 # 运行(首次启动引导管理员;master key 用于凭据保险库)
@@ -594,7 +594,7 @@ HTTP 形态直连平台,`tools/list` 回的就是收窄后的那几条。stdio �
 | `create_project` | 建项目(可只给 `name` 建纯发布型;要绑仓库必须同时给 `repoUrl` + `credentialId`) |
 | `list_build_envs` | 列预置构建环境;拿 `id` 填进流水线 `config.buildEnvId` |
 | `set_pipeline` | 用一份 `.pipewright.yml` **整条覆盖**项目流水线(schema 与上面「流水线即代码」同一套) |
-| `trigger_run` | 触发一次运行,**立即返回**不等构建跑完 |
+| `trigger_run` | 触发一次运行,**立即返回**不等构建跑完;可指定分支 / commit(完整或短 sha)/ tag / 候选主机 |
 | `get_run` | 运行详情:整体 status + 每个步骤的状态/耗时 + 产物清单 + 部署落点 |
 | `get_run_logs` | 日志压成纯文本,每行前缀标步骤与流;`sinceSeq` 续读、`maxChars` 控预算 |
 | `cancel_run` | 取消排队/运行中的构建;已结束的返回 409 `run_not_cancelable` |

@@ -216,7 +216,8 @@ groupId 可选,把项目归进某个资源分组;defaultBranch 可选。返回�
 			Description: `触发一次构建运行,立即返回运行详情(status 通常为 queued),不等构建结束 —— 之后用 get_run 轮询状态、get_run_logs 看日志。
 branch 留空则用项目默认分支。commit 可填完整或短 sha(平台记录的多为 7 位短 sha,短 sha 也能检出);tag 与 commit 二选一,同时给会被 422 拒绝,tag 由平台解析成对应提交。
 serverId 只在流水线配置了候选主机时使用(须是候选之一,否则 422),留空表示不指定。params 是运行参数键值表,项目定义了参数类型时(必填/枚举/类型)会在此刻校验,非法直接报错、不会创建运行。
-重要:项目若从未配置过流水线,平台会按默认空流水线跑,阶段里没有任务,结果是「成功但什么都没做」的假绿灯 —— 先调 set_pipeline 再触发。`,
+重要:项目若从未配置过流水线,平台会按默认空流水线跑,阶段里没有任务,结果是「成功但什么都没做」的假绿灯 —— 先调 set_pipeline 再触发。
+触发返回的 commit 是本次请求值;构建克隆成功后平台会把运行的 commit 回填为**实际检出**的提交(分支触发也会回填 HEAD 短 sha),判断「是否含最新代码」以 get_run 的最新值为准。`,
 			Annotations: annotations("触发运行", false),
 		}, func(ctx context.Context, _ *mcp.CallToolRequest, in triggerRunInput) (*mcp.CallToolResult, any, error) {
 			e, err := endpointFrom(ctx)
@@ -238,7 +239,7 @@ serverId 只在流水线配置了候选主机时使用(须是候选之一,否则
 	if f.keepTool("get_run") {
 		mcp.AddTool(s, &mcp.Tool{
 			Name:        "get_run",
-			Description: `查一次运行的详情:status(queued/running/success/failed/canceled 等)、每个步骤的 name/stage/status/耗时、产物清单 artifacts 与部署落点 targets。判断「这次到底跑成功了什么」看这一条 + get_run_logs,不要只看 status。`,
+			Description: `查一次运行的详情:status(queued/running/success/failed/canceled 等)、每个步骤的 name/stage/status/耗时、产物清单 artifacts 与部署落点 targets。判断「这次到底跑成功了什么」看这一条 + get_run_logs,不要只看 status。commit 在构建克隆成功后是**实际检出**的提交(短 sha),排队阶段可能还是请求值或为空。`,
 			Annotations: annotations("运行详情", true),
 		}, func(ctx context.Context, _ *mcp.CallToolRequest, in runIDInput) (*mcp.CallToolResult, any, error) {
 			e, err := endpointFrom(ctx)
