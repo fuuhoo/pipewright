@@ -111,6 +111,26 @@ func TestCheckoutFeatureBranch(t *testing.T) {
 	}
 }
 
+// 平台自己记录/回填的提交是 7 位短 sha,经镜像出工作区也要能检出并带出提交标题。
+func TestCheckoutShortSHA(t *testing.T) {
+	src, mainShort := makeSourceRepo(t)
+	c := newTestCache(t)
+	ws := filepath.Join(t.TempDir(), "ws")
+	res, err := c.Clone(context.Background(), src, "", "", "", mainShort, ws)
+	if err != nil {
+		t.Fatalf("短 sha Clone: %v", err)
+	}
+	if res.CommitShort != mainShort {
+		t.Fatalf("CommitShort = %q, want %q", res.CommitShort, mainShort)
+	}
+	if res.CommitSubject != "c1" {
+		t.Fatalf("CommitSubject = %q, want %q", res.CommitSubject, "c1")
+	}
+	if _, err := os.Stat(filepath.Join(ws, "README.md")); err != nil {
+		t.Fatalf("工作区应检出 main 的提交内容: %v", err)
+	}
+}
+
 func TestListRefs(t *testing.T) {
 	src, _ := makeSourceRepo(t)
 	c := newTestCache(t)

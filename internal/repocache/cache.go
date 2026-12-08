@@ -191,16 +191,23 @@ func (c *Cache) checkoutFromMirror(ctx context.Context, mirror, branch, commit, 
 
 	resolved := &build.CloneResolved{}
 	if commit != "" {
+		// 完整 sha / 短 sha(平台存的是 7 位)/ ref 都要能解析;NewHash 只认 40 位。
+		hash, rerr := repo.ResolveRevision(plumbing.Revision(commit))
+		if rerr != nil {
+			return nil, rerr
+		}
 		wt, werr := repo.Worktree()
 		if werr != nil {
 			return nil, werr
 		}
-		if cerr := wt.Checkout(&gogit.CheckoutOptions{Hash: plumbing.NewHash(commit), Force: true}); cerr != nil {
+		if cerr := wt.Checkout(&gogit.CheckoutOptions{Hash: *hash, Force: true}); cerr != nil {
 			return nil, cerr
 		}
-		resolved.CommitShort = shortSHA(commit)
+		resolved.CommitShort = shortSHA(hash.String())
+		resolved.CommitSubject = build.CommitSubject(repo, *hash)
 	} else if head, herr := repo.Head(); herr == nil {
 		resolved.CommitShort = shortSHA(head.Hash().String())
+		resolved.CommitSubject = build.CommitSubject(repo, head.Hash())
 	}
 	return resolved, nil
 }

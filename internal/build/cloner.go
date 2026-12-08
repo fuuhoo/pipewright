@@ -39,18 +39,19 @@ type Cloner struct {
 // NewCloner 构造生产 Cloner(严格 SSRF 收口)。
 func NewCloner() *Cloner { return &Cloner{} }
 
-// CloneResolved 是克隆结果:实际检出的 commit 短 sha(供产物 tag/引用),空则未解析出。
+// CloneResolved 是克隆结果:实际检出的 commit 短 sha(供产物 tag/引用)与提交标题(供日志),
+// 空则未解析出。
 type CloneResolved struct {
-	CommitShort string
+	CommitShort   string
+	CommitSubject string
 }
 
 // Clone 把 repoURL 在 ref(commit sha 优先,否则分支名;皆空则默认分支)上克隆到 destDir。
 // token 对 http(s) 是访问令牌(BasicAuth.Password)、对 ssh 是私钥 PEM;两者绝不进 URL/日志/错误。
 // 失败统一映射干净错误。
 //
-// 策略:先克隆默认/指定分支(Depth:1 浅克隆省带宽),若指定了 commit 则再 checkout 到该 commit
-//
-//	(commit 不在浅克隆历史里时回退为不限深克隆重试一次,best-effort)。
+// 策略:未指定 commit 时浅克隆指定/默认分支(Depth:1 省带宽);指定了 commit 时全量克隆,
+// 再用 ResolveRevision 解析(完整 sha / 短 sha / ref 均可)并 checkout 到解析出的提交。
 func (c *Cloner) Clone(ctx context.Context, repoURL, username, token, branch, commit, destDir string) (*CloneResolved, error) {
 	cloneURL, auth, err := c.resolve(repoURL, username, token)
 	if err != nil {
@@ -85,19 +86,39 @@ func (c *Cloner) Clone(ctx context.Context, repoURL, username, token, branch, co
 
 	resolved := &CloneResolved{}
 	if commit != "" {
+		// commit 可能是完整 sha、短 sha(平台自己存的就是 7 位)或任意 ref,统一交给
+		// ResolveRevision 解析;plumbing.NewHash 只认 40 位,短 sha 会被静默洗成全零。
+		hash, herr := repo.ResolveRevision(plumbing.Revision(commit))
+		if herr != nil {
+			return nil, ErrCloneFailed
+		}
 		wt, werr := repo.Worktree()
 		if werr != nil {
 			return nil, ErrCloneFailed
 		}
-		hash := plumbing.NewHash(commit)
-		if cerr := wt.Checkout(&gogit.CheckoutOptions{Hash: hash, Force: true}); cerr != nil {
+		if cerr := wt.Checkout(&gogit.CheckoutOptions{Hash: *hash, Force: true}); cerr != nil {
 			return nil, ErrCloneFailed
 		}
-		resolved.CommitShort = shortSHA(commit)
+		resolved.CommitShort = shortSHA(hash.String())
+		resolved.CommitSubject = CommitSubject(repo, *hash)
 	} else if head, herr := repo.Head(); herr == nil {
 		resolved.CommitShort = shortSHA(head.Hash().String())
+		resolved.CommitSubject = CommitSubject(repo, head.Hash())
 	}
 	return resolved, nil
+}
+
+// CommitSubject 返回 commit 标题(提交消息首行,按字符截到 120 以内);取不到时为空串。
+func CommitSubject(repo *gogit.Repository, hash plumbing.Hash) string {
+	c, err := repo.CommitObject(hash)
+	if err != nil {
+		return ""
+	}
+	line := strings.TrimSpace(strings.SplitN(c.Message, "\n", 2)[0])
+	if r := []rune(line); len(r) > 120 {
+		line = string(r[:120]) + "…"
+	}
+	return line
 }
 
 // resolve 归一化地址并构造认证(生产路径过 SSRF 收口;测试夹具 file:// 放行且匿名)。
