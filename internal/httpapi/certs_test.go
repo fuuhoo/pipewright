@@ -773,6 +773,7 @@ func TestCertTarget_CRUDContract(t *testing.T) {
 
 	code, body := certCall(t, env.admin, env.adminCS, http.MethodPost, env.srv.URL+"/api/certs/"+id+"/targets", certBody(t, map[string]any{
 		"serverId": env.freeSrv, "certPath": "/etc/ssl/edge.pem", "keyPath": "/etc/ssl/edge.key",
+		"preCommand":  "cp -a /etc/ssl/edge.pem /etc/ssl/edge.pem.bak",
 		"postCommand": "nginx -s reload", "autoDeploy": false,
 	}))
 	if code != http.StatusCreated {
@@ -784,6 +785,9 @@ func TestCertTarget_CRUDContract(t *testing.T) {
 	}
 	if decodeJSONBody(t, body)["autoDeploy"] != false {
 		t.Errorf("autoDeploy 回填错: %s", body)
+	}
+	if decodeJSONBody(t, body)["preCommand"] != "cp -a /etc/ssl/edge.pem /etc/ssl/edge.pem.bak" {
+		t.Errorf("preCommand 没回填: %s", body)
 	}
 
 	for _, tc := range []struct {
@@ -825,12 +829,13 @@ func TestCertTarget_CRUDContract(t *testing.T) {
 	// 改到同一张证书名下:换路径生效,最近一次结果保留(那是这台机器的历史)。
 	c, b = certCall(t, env.admin, env.adminCS, http.MethodPut, env.srv.URL+"/api/certs/"+id+"/targets/"+tid, certBody(t, map[string]any{
 		"serverId": env.freeSrv, "certPath": "/etc/ssl/edge-new.pem", "keyPath": "/etc/ssl/edge.key",
-		"postCommand": "nginx -t && nginx -s reload", "autoDeploy": true,
+		"preCommand": "mkdir -p /etc/ssl/backup", "postCommand": "nginx -t && nginx -s reload", "autoDeploy": true,
 	}))
 	if c != http.StatusOK {
 		t.Fatalf("修改落点 = %d %s, want 200", c, b)
 	}
-	if decodeJSONBody(t, b)["certPath"] != "/etc/ssl/edge-new.pem" || decodeJSONBody(t, b)["autoDeploy"] != true {
+	if decodeJSONBody(t, b)["certPath"] != "/etc/ssl/edge-new.pem" || decodeJSONBody(t, b)["autoDeploy"] != true ||
+		decodeJSONBody(t, b)["preCommand"] != "mkdir -p /etc/ssl/backup" {
 		t.Errorf("落点改动没生效: %s", b)
 	}
 

@@ -332,7 +332,7 @@ func (s *service) AddTarget(ctx context.Context, certID string, in DeployTargetI
 	t := &DeployTarget{
 		CertID: certID, ServerID: strings.TrimSpace(in.ServerID),
 		CertPath: strings.TrimSpace(in.CertPath), KeyPath: strings.TrimSpace(in.KeyPath),
-		PostCommand: in.PostCommand, AutoDeploy: in.AutoDeploy,
+		PreCommand: in.PreCommand, PostCommand: in.PostCommand, AutoDeploy: in.AutoDeploy,
 		CreatedAt: now, UpdatedAt: now,
 	}
 	if err := s.store.insertTarget(ctx, t); err != nil {
@@ -355,6 +355,7 @@ func (s *service) UpdateTarget(ctx context.Context, id string, in DeployTargetIn
 	t.ServerID = strings.TrimSpace(in.ServerID)
 	t.CertPath = strings.TrimSpace(in.CertPath)
 	t.KeyPath = strings.TrimSpace(in.KeyPath)
+	t.PreCommand = in.PreCommand
 	t.PostCommand = in.PostCommand
 	t.AutoDeploy = in.AutoDeploy
 	t.UpdatedAt = s.now().UTC()

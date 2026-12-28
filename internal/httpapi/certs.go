@@ -99,6 +99,7 @@ type certTargetDTO struct {
 	ServerID    string `json:"serverId"`
 	CertPath    string `json:"certPath"`
 	KeyPath     string `json:"keyPath"`
+	PreCommand  string `json:"preCommand"`
 	PostCommand string `json:"postCommand"`
 	AutoDeploy  bool   `json:"autoDeploy"`
 	LastStatus  string `json:"lastStatus"`
@@ -111,7 +112,7 @@ type certTargetDTO struct {
 func toCertTargetDTO(t *cert.DeployTarget) certTargetDTO {
 	return certTargetDTO{
 		ID: t.ID, CertID: t.CertID, ServerID: t.ServerID,
-		CertPath: t.CertPath, KeyPath: t.KeyPath, PostCommand: t.PostCommand,
+		CertPath: t.CertPath, KeyPath: t.KeyPath, PreCommand: t.PreCommand, PostCommand: t.PostCommand,
 		AutoDeploy: t.AutoDeploy, LastStatus: t.LastStatus, LastError: t.LastError,
 		DeployedAt: fmtCertTime(t.DeployedAt),
 		CreatedAt:  fmtCertTime(t.CreatedAt), UpdatedAt: fmtCertTime(t.UpdatedAt),
@@ -635,11 +636,12 @@ func makeListCertTargetsHandler(svc cert.Service) http.HandlerFunc {
 	}
 }
 
-// targetRequest 是新增/修改落点的请求体(路径 + 生效指令 + 是否自动发布)。
+// targetRequest 是新增/修改落点的请求体(路径 + 发布前/后指令 + 是否自动发布)。
 type targetRequest struct {
 	ServerID    string `json:"serverId"`
 	CertPath    string `json:"certPath"`
 	KeyPath     string `json:"keyPath"`
+	PreCommand  string `json:"preCommand"`
 	PostCommand string `json:"postCommand"`
 	AutoDeploy  bool   `json:"autoDeploy"`
 }
@@ -647,7 +649,7 @@ type targetRequest struct {
 func (q targetRequest) toInput() cert.DeployTargetInput {
 	return cert.DeployTargetInput{
 		ServerID: q.ServerID, CertPath: q.CertPath, KeyPath: q.KeyPath,
-		PostCommand: q.PostCommand, AutoDeploy: q.AutoDeploy,
+		PreCommand: q.PreCommand, PostCommand: q.PostCommand, AutoDeploy: q.AutoDeploy,
 	}
 }
 

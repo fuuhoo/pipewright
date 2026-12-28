@@ -218,6 +218,8 @@ describe('落点草稿行(申请弹窗里一次填多台)', () => {
   it('整行没填 = 空白行,只填了空格也算空白', () => {
     expect(isBlankTargetDraft(emptyTargetDraft())).toBe(true)
     expect(isBlankTargetDraft({ ...emptyTargetDraft(), certPath: '  ' })).toBe(true)
+    expect(isBlankTargetDraft({ ...emptyTargetDraft(), preCommand: '  ' })).toBe(true)
+    expect(isBlankTargetDraft({ ...emptyTargetDraft(), preCommand: 'mkdir -p /etc/ssl/bak' })).toBe(false)
     expect(isBlankTargetDraft({ ...emptyTargetDraft(), autoDeploy: true })).toBe(false)
   })
 
@@ -240,12 +242,20 @@ describe('落点草稿行(申请弹窗里一次填多台)', () => {
         serverId: 's-1',
         certPath: ' /etc/a.pem ',
         keyPath: ' /etc/a.key ',
+        preCommand: '  cp -a /etc/a.pem /etc/a.pem.bak  ',
         postCommand: '  systemctl reload nginx  ',
       },
       emptyTargetDraft(),
     ]
     expect(compactTargetDrafts(rows)).toEqual([
-      { serverId: 's-1', certPath: '/etc/a.pem', keyPath: '/etc/a.key', postCommand: 'systemctl reload nginx', autoDeploy: false },
+      {
+        serverId: 's-1',
+        certPath: '/etc/a.pem',
+        keyPath: '/etc/a.key',
+        preCommand: 'cp -a /etc/a.pem /etc/a.pem.bak',
+        postCommand: 'systemctl reload nginx',
+        autoDeploy: false,
+      },
     ])
   })
 })

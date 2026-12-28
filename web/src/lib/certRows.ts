@@ -123,12 +123,13 @@ export interface TargetDraft {
   serverId: string
   certPath: string
   keyPath: string
+  preCommand: string
   postCommand: string
   autoDeploy: boolean
 }
 
 export function emptyTargetDraft(): TargetDraft {
-  return { serverId: '', certPath: '', keyPath: '', postCommand: '', autoDeploy: false }
+  return { serverId: '', certPath: '', keyPath: '', preCommand: '', postCommand: '', autoDeploy: false }
 }
 
 /** 整行没填 = 用户只是点了「再加一台」又放弃,提交时跳过而不是报错。 */
@@ -137,6 +138,7 @@ export function isBlankTargetDraft(d: TargetDraft): boolean {
     d.serverId === '' &&
     d.certPath.trim() === '' &&
     d.keyPath.trim() === '' &&
+    d.preCommand.trim() === '' &&
     d.postCommand.trim() === '' &&
     !d.autoDeploy
   )
@@ -150,7 +152,7 @@ export function checkTargetDraft(d: TargetDraft): DraftIssue {
   return checkTargetPaths(d.certPath, d.keyPath)
 }
 
-/** 丢掉空行、把两条路径与指令两端空白清掉,得到能逐条 POST /targets 的清单。 */
+/** 丢掉空行、把路径、指令两端空白清掉,得到能逐条 POST /targets 的清单。 */
 export function compactTargetDrafts(list: TargetDraft[]): TargetDraft[] {
   return list
     .filter((d) => !isBlankTargetDraft(d))
@@ -158,6 +160,7 @@ export function compactTargetDrafts(list: TargetDraft[]): TargetDraft[] {
       serverId: d.serverId,
       certPath: d.certPath.trim(),
       keyPath: d.keyPath.trim(),
+      preCommand: d.preCommand.trim(),
       postCommand: d.postCommand.trim(),
       autoDeploy: d.autoDeploy,
     }))

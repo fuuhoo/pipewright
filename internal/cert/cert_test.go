@@ -629,14 +629,15 @@ func TestDeployTargets(t *testing.T) {
 		t.Fatalf("导入: %v", err)
 	}
 
-	// post_command 留空是完全合法的:平台绝不代替用户发明命令。auto_deploy 原样透传,不替用户猜。
+	// pre_command / post_command 留空都是完全合法的:平台绝不代替用户发明命令。auto_deploy 原样透传,不替用户猜。
 	first, err := svc.AddTarget(ctx, c.ID, DeployTargetInput{
 		ServerID: "srv-a", CertPath: "/etc/ssl/a.crt", KeyPath: "/etc/ssl/a.key", AutoDeploy: true,
+		PreCommand: "cp -a /etc/ssl/a.crt /etc/ssl/a.crt.bak",
 	})
 	if err != nil {
 		t.Fatalf("加落点(无发布后指令): %v", err)
 	}
-	if first.PostCommand != "" || first.LastStatus != DeployNone || !first.DeployedAt.IsZero() || !first.AutoDeploy {
+	if first.PreCommand != "cp -a /etc/ssl/a.crt /etc/ssl/a.crt.bak" || first.PostCommand != "" || first.LastStatus != DeployNone || !first.DeployedAt.IsZero() || !first.AutoDeploy {
 		t.Errorf("新落点初值异常: %+v", first)
 	}
 	second, err := svc.AddTarget(ctx, c.ID, DeployTargetInput{ServerID: "srv-b", CertPath: "/etc/ssl/b.crt", KeyPath: "/etc/ssl/b.key"})
@@ -656,12 +657,13 @@ func TestDeployTargets(t *testing.T) {
 		t.Fatalf("记失败: %v", err)
 	}
 	updated, err := svc.UpdateTarget(ctx, first.ID, DeployTargetInput{
-		ServerID: "srv-a", CertPath: "/etc/ssl/new-a.crt", KeyPath: "/etc/ssl/new-a.key", PostCommand: "systemctl reload nginx", AutoDeploy: true,
+		ServerID: "srv-a", CertPath: "/etc/ssl/new-a.crt", KeyPath: "/etc/ssl/new-a.key",
+		PreCommand: "rm -f /tmp/old", PostCommand: "systemctl reload nginx", AutoDeploy: true,
 	})
 	if err != nil {
 		t.Fatalf("改落点: %v", err)
 	}
-	if updated.CertPath != "/etc/ssl/new-a.crt" || updated.LastStatus != DeployFailed || updated.PostCommand != "systemctl reload nginx" {
+	if updated.CertPath != "/etc/ssl/new-a.crt" || updated.LastStatus != DeployFailed || updated.PreCommand != "rm -f /tmp/old" || updated.PostCommand != "systemctl reload nginx" {
 		t.Errorf("更新后 = %+v,配置应刷新而最近结果应留着", updated)
 	}
 

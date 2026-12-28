@@ -7,8 +7,9 @@ package cert
 // 权限模型,收益不如「你自己的机器上 nginx/caddy/java 想怎么用就怎么用」来得直接。
 //
 // 三条纪律:
-//   - **平台不发明命令**。落到目标机上执行的只有三类:上传文件、给刚上传的文件改名与设权限、
-//     以及用户逐字填的 post_command。既没有「探测这台机器装的是 nginx 还是 apache」这种自动判断,
+//   - **平台不发明命令**。落到目标机上执行的只有这几类:上传文件、给刚上传的文件改名与设权限、
+//     以及用户逐字填的 pre_command(落位前,如备份原有证书)与 post_command(落位后,如 reload)。
+//     既没有「探测这台机器装的是 nginx 还是 apache」这种自动判断,
 //     也没有替你猜一条 reload —— 猜错的服务名会把别人的服务重启掉。
 //   - 每个文件都**先落临时名再同目录 mv 到位**。上传经 SSH 通道直写最终路径时,一次超时或断流
 //     会在部署目录里留下半个 PEM,而服务下一次 reload 直接读到坏文件(部署侧的制品踩过同一个坑)。
@@ -159,6 +160,12 @@ func (s *service) publishTo(ctx context.Context, t *DeployTarget, bundle *Bundle
 		return res
 	}
 
+	// 发布前指令先跑(如备份原有证书):它失败就不碰任何文件,旧证书原样保留。
+	if cmd := strings.TrimSpace(t.PreCommand); cmd != "" {
+		if err := s.runPreCommand(ctx, t.ServerID, cmd); err != nil {
+			return fail(fmt.Errorf("%w:发布前指令失败:%s", ErrDeployFailed, humanErr(err)))
+		}
+	}
 	// 正文与私钥一起换:先私钥后正文。反过来的话,中间窗口里 nginx 若被别的动作 reload 一次,
 	// 读到的是「新正文 + 旧私钥」直接不匹配;先换私钥,旧正文配新私钥仍能继续服务。
 	if err := s.placeFile(ctx, t.ServerID, t.KeyPath, bundle.KeyPEM, filePermKey); err != nil {
@@ -210,6 +217,12 @@ func (s *service) placeFile(ctx context.Context, serverID, remotePath, content s
 	}
 	placed = true
 	return nil
+}
+
+// runPreCommand 跑用户填的发布前指令(如备份原有证书)。
+// 与 runPostCommand 逐字同形:指令体作为 sh 的脚本参数、set -e,失败即中止本落点、旧文件不动。
+func (s *service) runPreCommand(ctx context.Context, serverID, command string) error {
+	return s.run(ctx, serverID, []string{"sh", "-c", "set -e\n" + command})
 }
 
 // runPostCommand 跑用户填的生效指令。

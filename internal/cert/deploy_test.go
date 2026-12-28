@@ -290,6 +290,92 @@ func TestDeployWithoutPostCommandRunsNoShell(t *testing.T) {
 	}
 }
 
+func TestDeployRunsPreCommandBeforePlacingFiles(t *testing.T) {
+	st := storetest.Open(t)
+	pub := &fakePub{}
+	svc := newPubSvc(t, st.DB, pub)
+	ctx := context.Background()
+	seedHost(t, st.DB, "srv-pre")
+
+	c, _ := seedCert(t, svc, "pre.example.com", 13501)
+	if _, err := svc.AddTarget(ctx, c.ID, DeployTargetInput{
+		ServerID: "srv-pre", CertPath: "/etc/ssl/pre.crt", KeyPath: "/etc/ssl/pre.key",
+		PreCommand:  "cp -a /etc/ssl/pre.crt /etc/ssl/pre.crt.bak\ncp -a /etc/ssl/pre.key /etc/ssl/pre.key.bak",
+		PostCommand: "nginx -s reload",
+	}); err != nil {
+		t.Fatalf("加落点: %v", err)
+	}
+
+	report, err := svc.Deploy(ctx, c.ID)
+	if err != nil || report.Failed() != 0 {
+		t.Fatalf("发布 = %+v(err=%v)", report, err)
+	}
+	// 发布前指令必须排在整条时间线最前面:那时的目标机上连临时文件都还没出现。
+	if len(pub.calls) == 0 || pub.calls[0].kind != "exec" || pub.calls[0].serverID != "srv-pre" {
+		t.Fatalf("第一条调用应为发布前指令,实得 %+v", pub.calls)
+	}
+	pre := pub.calls[0]
+	wantPre := "set -e\ncp -a /etc/ssl/pre.crt /etc/ssl/pre.crt.bak\ncp -a /etc/ssl/pre.key /etc/ssl/pre.key.bak"
+	if len(pre.cmd) != 3 || pre.cmd[0] != "sh" || pre.cmd[1] != "-c" || pre.cmd[2] != wantPre {
+		t.Errorf("发布前指令执行形态异常: %v", pre.cmd)
+	}
+	if firstUpload := indexOfCall(pub.calls, pubCall{kind: "upload", serverID: "srv-pre", dest: stagingOf(t, pub, "/etc/ssl/pre.key").dest}); firstUpload <= 0 {
+		t.Errorf("首次上传应排在发布前指令之后: %+v", pub.calls)
+	}
+	// 最后一条仍是生效指令:pre → 落位 → post。
+	last := pub.execs()[len(pub.execs())-1]
+	if got := strings.Join(last.cmd, " "); got != "sh -c set -e\nnginx -s reload" {
+		t.Errorf("最后一条命令 = %q, 期望生效指令", got)
+	}
+}
+
+// —— 失败语义:reload 慢 / 权限设不上 ————————————————————
+
+func TestDeployReportsPreCommandFailure(t *testing.T) {
+	st := storetest.Open(t)
+	pub := &fakePub{execFail: func(serverID string, cmd []string) *target.ExecResult {
+		if cmd[0] == "sh" && strings.Contains(cmd[2], "cp -a") {
+			return &target.ExecResult{ExitCode: 2, Stderr: "cp: cannot stat '/etc/ssl/pf.crt': No such file or directory\n"}
+		}
+		return nil
+	}}
+	svc := newPubSvc(t, st.DB, pub)
+	ctx := context.Background()
+	seedHost(t, st.DB, "srv-prefail")
+
+	c, _ := seedCert(t, svc, "prefail.example.com", 16501)
+	if _, err := svc.AddTarget(ctx, c.ID, DeployTargetInput{
+		ServerID: "srv-prefail", CertPath: "/etc/ssl/pf.crt", KeyPath: "/etc/ssl/pf.key",
+		PreCommand:  "cp -a /etc/ssl/pf.crt /etc/ssl/pf.crt.bak",
+		PostCommand: "nginx -s reload",
+	}); err != nil {
+		t.Fatalf("加落点: %v", err)
+	}
+
+	report, err := svc.Deploy(ctx, c.ID)
+	if err != nil {
+		t.Fatalf("发布: %v", err)
+	}
+	if report.Failed() != 1 {
+		t.Fatalf("发布前指令失败要算这次发布失败: %+v", report.Results)
+	}
+	got := report.Results[0].Error
+	if !strings.Contains(got, "发布前指令失败") || !strings.Contains(got, "退出码 2") || !strings.Contains(got, "No such file") {
+		t.Errorf("原因要说清是哪一步、退出码与远端摘要,实得 %q", got)
+	}
+	// 一个字节都不往机器上写:旧证书与旧私钥原样保留,生效指令也不跑。
+	if ups := pub.uploads(); len(ups) != 0 {
+		t.Errorf("发布前指令失败后仍上传了文件: %+v", ups)
+	}
+	if execs := pub.execs(); len(execs) != 1 {
+		t.Errorf("发布前指令失败后不该继续执行,实得 %d 条:\n%s", len(execs), pub.argvJoined())
+	}
+	targets, _ := svc.Targets(ctx, c.ID)
+	if targets[0].LastStatus != DeployFailed || !strings.Contains(targets[0].LastError, "发布前指令失败") {
+		t.Errorf("落点状态回写异常: %+v", targets[0])
+	}
+}
+
 // —— 逐落点独立 & auto_deploy 闸门 ——————————————————————
 
 func TestDeployIsolatesFailuresPerTarget(t *testing.T) {

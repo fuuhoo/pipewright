@@ -580,7 +580,7 @@ const targetBusy = ref(false)
 const targetBanner = ref('')
 const targetErrors = ref({ serverId: '', certPath: '', keyPath: '' })
 const editingTarget = ref<CertTarget | null>(null)
-const targetForm = ref<CertTargetInput>({ serverId: '', certPath: '', keyPath: '', postCommand: '', autoDeploy: false })
+const targetForm = ref<CertTargetInput>({ serverId: '', certPath: '', keyPath: '', preCommand: '', postCommand: '', autoDeploy: false })
 // 新增时主机是多选:一台一个落点,两条路径与指令共用同一份填法。
 // 编辑改的是库里已有的那一条,只能属于一台机器,所以那里仍是单选。
 const pickedServerIds = ref<string[]>([])
@@ -599,8 +599,8 @@ function togglePicked(id: string): void {
 async function openTargetForm(t2?: CertTarget): Promise<void> {
   editingTarget.value = t2 ?? null
   targetForm.value = t2
-    ? { serverId: t2.serverId, certPath: t2.certPath, keyPath: t2.keyPath, postCommand: t2.postCommand, autoDeploy: t2.autoDeploy }
-    : { serverId: '', certPath: '', keyPath: '', postCommand: '', autoDeploy: false }
+    ? { serverId: t2.serverId, certPath: t2.certPath, keyPath: t2.keyPath, preCommand: t2.preCommand, postCommand: t2.postCommand, autoDeploy: t2.autoDeploy }
+    : { serverId: '', certPath: '', keyPath: '', preCommand: '', postCommand: '', autoDeploy: false }
   pickedServerIds.value = []
   targetErrors.value = { serverId: '', certPath: '', keyPath: '' }
   targetBanner.value = ''
@@ -1162,6 +1162,18 @@ const hasAccountForCa = computed(() => {
                   />
                 </div>
                 <div class="field">
+                  <label class="field-label">{{ t('certs.fieldPreCommand') }}</label>
+                  <input
+                    v-model="row.preCommand"
+                    class="field-input field-input--mono"
+                    type="text"
+                    :placeholder="t('certs.preCommandPlaceholder')"
+                    :disabled="createBusy"
+                    spellcheck="false"
+                    autocomplete="off"
+                  />
+                </div>
+                <div class="field">
                   <label class="field-label">{{ t('certs.fieldPostCommand') }}</label>
                   <input
                     v-model="row.postCommand"
@@ -1496,6 +1508,19 @@ const hasAccountForCa = computed(() => {
               />
               <span v-if="targetErrors.keyPath" class="field-error" role="alert">{{ targetErrors.keyPath }}</span>
               <span v-else class="field-hint">{{ t('certs.pathHint') }}</span>
+            </div>
+            <div class="field">
+              <label class="field-label">{{ t('certs.fieldPreCommand') }}</label>
+              <input
+                v-model="targetForm.preCommand"
+                class="field-input field-input--mono"
+                type="text"
+                :placeholder="t('certs.preCommandPlaceholder')"
+                :disabled="targetBusy"
+                spellcheck="false"
+                autocomplete="off"
+              />
+              <span class="field-hint">{{ t('certs.preCommandHint') }}</span>
             </div>
             <div class="field">
               <label class="field-label">{{ t('certs.fieldPostCommand') }}</label>

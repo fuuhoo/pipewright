@@ -70,6 +70,8 @@ export interface CertTarget {
   serverId: string
   certPath: string
   keyPath: string
+  /** 落位前跑的用户指令(如备份原有证书);空 = 不跑。 */
+  preCommand: string
   postCommand: string
   autoDeploy: boolean
   lastStatus: string
@@ -170,6 +172,7 @@ export interface CertTargetInput {
   serverId: string
   certPath: string
   keyPath: string
+  preCommand: string
   postCommand: string
   autoDeploy: boolean
 }

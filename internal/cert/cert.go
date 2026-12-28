@@ -10,8 +10,8 @@
 //   - 对外视图 Certificate 结构体**不含任何私钥字段**(私钥在仓储层走未导出字段),
 //     所以 JSON 序列化这条路上不可能泄漏;要拿私钥只能显式调 Bundle(),由调用方负责不外传。
 //
-// 发布纪律与部署层同一条:目标机上执行的每条命令都必须来自用户填写的 post_command,留空就是
-// 一条都不跑,平台绝不代替用户发明命令;用户文本也永不拼进脚本,只走位置参数(AC-SEC-02)。
+// 发布纪律与部署层同一条:目标机上执行的每条命令都必须来自用户填写的 pre_command / post_command,
+// 留空就是一条都不跑,平台绝不代替用户发明命令;用户文本也永不拼进脚本,只走位置参数(AC-SEC-02)。
 package cert
 
 import (
@@ -176,6 +176,7 @@ type DeployTarget struct {
 	ServerID    string
 	CertPath    string
 	KeyPath     string
+	PreCommand  string
 	PostCommand string
 	AutoDeploy  bool
 	LastStatus  string
@@ -226,6 +227,7 @@ type DeployTargetInput struct {
 	ServerID    string
 	CertPath    string
 	KeyPath     string
+	PreCommand  string
 	PostCommand string
 	AutoDeploy  bool
 }
@@ -578,7 +580,7 @@ func containsDomain(list []string, domain string) bool {
 }
 
 // ValidateDeployTarget 校验落点入参:两条路径都必须是绝对路径且不能相同,
-// post_command 完全不校验内容 —— 那是用户要在自己机器上跑的东西。
+// pre_command / post_command 完全不校验内容 —— 那是用户要在自己机器上跑的东西。
 func ValidateDeployTarget(in DeployTargetInput) error {
 	certPath := strings.TrimSpace(in.CertPath)
 	keyPath := strings.TrimSpace(in.KeyPath)

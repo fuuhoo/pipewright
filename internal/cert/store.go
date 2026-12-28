@@ -306,15 +306,15 @@ func scanAccount(sc rowScanner) (*accountRow, error) {
 
 // —— 发布落点 ————————————————————————————————————————————————
 
-const targetCols = `id, cert_id, server_id, cert_path, key_path, post_command, auto_deploy,
+const targetCols = `id, cert_id, server_id, cert_path, key_path, pre_command, post_command, auto_deploy,
 	last_status, last_error, deployed_at, created_at, updated_at`
 
 // insertTarget 落库一个发布落点。cert_id 不存在 → FK 挡下 → ErrNotFound(证书是这里唯一有外键的列)。
 func (s *Store) insertTarget(ctx context.Context, t *DeployTarget) error {
 	t.ID = uuid.NewString()
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO cert_deployments (`+targetCols+`) VALUES (`+placeholders(12)+`)`,
-		t.ID, t.CertID, t.ServerID, t.CertPath, t.KeyPath, t.PostCommand, b2i(t.AutoDeploy),
+		`INSERT INTO cert_deployments (`+targetCols+`) VALUES (`+placeholders(13)+`)`,
+		t.ID, t.CertID, t.ServerID, t.CertPath, t.KeyPath, t.PreCommand, t.PostCommand, b2i(t.AutoDeploy),
 		t.LastStatus, t.LastError, ts(t.DeployedAt), ts(t.CreatedAt), ts(t.UpdatedAt))
 	if err != nil {
 		if store.IsForeignKeyErr(err) {
@@ -329,9 +329,9 @@ func (s *Store) insertTarget(ctx context.Context, t *DeployTarget) error {
 // 否则改一次路径就把上次的失败记录抹平了)。
 func (s *Store) updateTarget(ctx context.Context, t *DeployTarget) error {
 	res, err := s.db.ExecContext(ctx,
-		`UPDATE cert_deployments SET server_id=?, cert_path=?, key_path=?, post_command=?,
+		`UPDATE cert_deployments SET server_id=?, cert_path=?, key_path=?, pre_command=?, post_command=?,
 		 auto_deploy=?, updated_at=? WHERE id=?`,
-		t.ServerID, t.CertPath, t.KeyPath, t.PostCommand, b2i(t.AutoDeploy), ts(t.UpdatedAt), t.ID)
+		t.ServerID, t.CertPath, t.KeyPath, t.PreCommand, t.PostCommand, b2i(t.AutoDeploy), ts(t.UpdatedAt), t.ID)
 	if err != nil {
 		return fmt.Errorf("cert: update deploy target: %w", err)
 	}
@@ -415,17 +415,18 @@ func (s *Store) delTarget(ctx context.Context, id string) error {
 
 func scanTarget(sc rowScanner) (*DeployTarget, error) {
 	var (
-		id, certID, serverID, certPath, keyPath, post       string
+		id, certID, serverID, certPath, keyPath             string
+		pre, post                                           string
 		lastStatus, lastError, deployedAt, created, updated string
 		auto                                                int64
 	)
-	if err := sc.Scan(&id, &certID, &serverID, &certPath, &keyPath, &post, &auto,
+	if err := sc.Scan(&id, &certID, &serverID, &certPath, &keyPath, &pre, &post, &auto,
 		&lastStatus, &lastError, &deployedAt, &created, &updated); err != nil {
 		return nil, err
 	}
 	return &DeployTarget{
 		ID: id, CertID: certID, ServerID: serverID, CertPath: certPath, KeyPath: keyPath,
-		PostCommand: post, AutoDeploy: auto != 0, LastStatus: lastStatus, LastError: lastError,
+		PreCommand: pre, PostCommand: post, AutoDeploy: auto != 0, LastStatus: lastStatus, LastError: lastError,
 		DeployedAt: parseTS(deployedAt), CreatedAt: parseTS(created), UpdatedAt: parseTS(updated),
 	}, nil
 }
