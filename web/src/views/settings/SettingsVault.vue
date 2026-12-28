@@ -766,7 +766,7 @@ async function toggleEditReveal(): Promise<void> {
           <!-- Type -->
           <div class="field">
             <label class="field-label" for="cred-type">{{ t('settingsVault.fieldType') }}</label>
-            <div class="segmented" role="group" :aria-label="t('settingsVault.credentialTypeAria')">
+            <div class="segmented segmented--grid" role="group" :aria-label="t('settingsVault.credentialTypeAria')">
               <button
                 v-for="opt in (['git_token', 'git_http', 'git_ssh', 'ssh_key', 'ssh_password', 'registry', 'nacos', 'kubeconfig'] as CredentialType[])"
                 :key="opt"
@@ -1905,6 +1905,26 @@ async function toggleEditReveal(): Promise<void> {
 .seg-item:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* 凭据类型有 8 项:单行等分会把每格挤到 50px 出头、标签折成两三行还互相顶。
+   改成自适应网格(默认 4 列 × 2 行,窄屏自动降列),每格等宽等高、标签居中可换行。 */
+.segmented.segmented--grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 4px;
+}
+
+.segmented--grid .seg-item {
+  height: auto;
+  min-height: 34px;
+  padding: 6px 8px;
+  line-height: 1.25;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 /* ─── delete confirm modal body ───────────────────────────────────────────── */
