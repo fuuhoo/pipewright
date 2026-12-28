@@ -357,7 +357,7 @@ async function handleTest(c: KubeCluster): Promise<void> {
       </ul>
     </div>
 
-    <div v-if="modalOpen" class="modal-backdrop" @click.self="closeModal">
+    <div v-if="modalOpen" class="modal-backdrop" v-backdrop-close="closeModal">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="kube-modal-title">
         <h3 id="kube-modal-title" class="modal-title">
           {{ modalMode === 'add' ? t('settingsKube.addCluster') : t('settingsKube.editCluster') }}
@@ -414,7 +414,7 @@ async function handleTest(c: KubeCluster): Promise<void> {
       </div>
     </div>
 
-    <div v-if="deleteModalOpen" class="modal-backdrop" @click.self="closeDeleteModal">
+    <div v-if="deleteModalOpen" class="modal-backdrop" v-backdrop-close="closeDeleteModal">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="kube-del-title">
         <h3 id="kube-del-title" class="modal-title">{{ t('settingsKube.deleteCluster') }}</h3>
         <div v-if="deleteBanner" class="banner banner--error" role="alert">{{ deleteBanner }}</div>

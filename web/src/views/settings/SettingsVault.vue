@@ -695,7 +695,7 @@ async function toggleEditReveal(): Promise<void> {
       :aria-label="modalMode === 'add' ? t('settingsVault.addCredential') : t('settingsVault.editCredential')"
       aria-modal="true"
       @keydown.esc="closeModal"
-      @click.self="closeModal"
+      v-backdrop-close="closeModal"
     >
       <div class="modal">
         <!-- Modal header -->
@@ -920,7 +920,7 @@ async function toggleEditReveal(): Promise<void> {
       :aria-label="t('settingsVault.deleteConfirmAria')"
       aria-modal="true"
       @keydown.esc="closeDeleteModal"
-      @click.self="closeDeleteModal"
+      v-backdrop-close="closeDeleteModal"
     >
       <div class="modal modal--sm">
         <div class="modal-head">

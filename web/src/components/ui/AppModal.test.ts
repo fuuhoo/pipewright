@@ -32,6 +32,20 @@ function closeOn(mounted: VueWrapper): void {
   document.body.innerHTML = ''
 }
 
+function clickBackdrop(): void {
+  const overlay = overlayEl()
+  overlay.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+  overlay.dispatchEvent(new Event('pointerup', { bubbles: true }))
+  overlay.click()
+}
+
+function dragOutOfModal(): void {
+  const input = modalEl().querySelector('.ui-input')!
+  input.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+  overlayEl().dispatchEvent(new Event('pointerup', { bubbles: true }))
+  overlayEl().click()
+}
+
 describe('AppModal', () => {
   afterEach(() => {
     document.body.innerHTML = ''
@@ -61,15 +75,23 @@ describe('AppModal', () => {
 
   it('点背景请求关闭', async () => {
     const wrapper = mountModal()
-    overlayEl().click()
+    clickBackdrop()
     await nextTick()
     expect(wrapper.emitted('close')).toHaveLength(1)
     closeOn(wrapper)
   })
 
+  it('在弹层里按下、滑到背景松开不关闭', async () => {
+    const wrapper = mountModal()
+    dragOutOfModal()
+    await nextTick()
+    expect(wrapper.emitted('close')).toBeUndefined()
+    closeOn(wrapper)
+  })
+
   it('busy 时背景点击与 Esc 都不关(提交中不许误关)', async () => {
     const wrapper = mountModal({ busy: true })
-    overlayEl().click()
+    clickBackdrop()
     modalEl().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
     await nextTick()
     expect(wrapper.emitted('close')).toBeUndefined()

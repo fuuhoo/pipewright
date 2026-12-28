@@ -197,7 +197,7 @@ function switchMode(next: CreateMode): void {
 </script>
 
 <template>
-  <div class="modal-scrim" @click.self="emit('close')">
+  <div class="modal-scrim" v-backdrop-close="() => emit('close')">
     <div class="modal" role="dialog" :aria-label="t('opsContainer.create.title')">
       <header class="modal__head">
         <h3 class="modal__title">{{ t('opsContainer.create.title') }}</h3>

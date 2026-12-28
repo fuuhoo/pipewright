@@ -358,7 +358,7 @@ async function confirmDelete(): Promise<void> {
       :aria-label="t('dnsProviders.addTitle')"
       aria-modal="true"
       @keydown.esc="closeModal"
-      @click.self="closeModal"
+      v-backdrop-close="closeModal"
     >
       <div class="modal">
         <div class="modal-head">
@@ -471,7 +471,7 @@ async function confirmDelete(): Promise<void> {
       :aria-label="t('dnsProviders.deleteConfirmTitle')"
       aria-modal="true"
       @keydown.esc="closeDelete"
-      @click.self="closeDelete"
+      v-backdrop-close="closeDelete"
     >
       <div class="modal modal--sm">
         <div class="modal-head">

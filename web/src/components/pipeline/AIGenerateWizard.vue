@@ -262,7 +262,7 @@ watch(() => props.projectId, () => {
     aria-modal="true"
     role="dialog"
     :aria-label="t('pipelinePanels.wizDialogAria')"
-    @click.self="emit('close')"
+    v-backdrop-close="() => emit('close')"
   >
     <!-- ─── Panel ──────────────────────────────────────────────────────────── -->
     <div class="wiz-panel">

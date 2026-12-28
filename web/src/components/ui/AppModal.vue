@@ -94,7 +94,7 @@ onBeforeUnmount(() => {
 
 <template>
   <Teleport to="body">
-    <div class="app-modal-overlay" @click.self="onRequestClose">
+    <div class="app-modal-overlay" v-backdrop-close="onRequestClose">
       <div
         ref="dialogRef"
         class="app-modal"

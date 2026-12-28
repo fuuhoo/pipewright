@@ -131,7 +131,7 @@ function formatTime(iso?: string): string {
 </script>
 
 <template>
-  <div class="ci-backdrop" @click.self="emit('close')">
+  <div class="ci-backdrop" v-backdrop-close="() => emit('close')">
     <div class="ci-modal" role="dialog" aria-modal="true" aria-labelledby="ci-title">
       <header class="ci-head">
         <div class="ci-head-text">

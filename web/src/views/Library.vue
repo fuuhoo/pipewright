@@ -999,7 +999,7 @@ onMounted(() => {
     </div>
 
     <!-- ─── Template detail modal ─── -->
-    <div v-if="tplDetailOpen" class="modal-scrim" @click.self="tplDetailOpen = false">
+    <div v-if="tplDetailOpen" class="modal-scrim" v-backdrop-close="() => (tplDetailOpen = false)">
       <div class="modal" role="dialog" aria-modal="true" :aria-label="t('library.templateDetail')">
         <header class="modal-head">
           <h2 class="modal-title">{{ t('library.templateDetail') }}</h2>
@@ -1077,7 +1077,7 @@ onMounted(() => {
     </div>
 
     <!-- ─── Variable-group editor modal ─── -->
-    <div v-if="editorOpen" class="modal-scrim" @click.self="editorOpen = false">
+    <div v-if="editorOpen" class="modal-scrim" v-backdrop-close="() => (editorOpen = false)">
       <div class="modal" role="dialog" aria-modal="true" :aria-label="editorTitle">
         <header class="modal-head">
           <h2 class="modal-title">{{ editorTitle }}</h2>
@@ -1230,7 +1230,7 @@ onMounted(() => {
     </div>
 
     <!-- ─── Custom-node editor modal ─── -->
-    <div v-if="cnEditorOpen" class="modal-scrim" @click.self="cnEditorOpen = false">
+    <div v-if="cnEditorOpen" class="modal-scrim" v-backdrop-close="() => (cnEditorOpen = false)">
       <div class="modal" role="dialog" aria-modal="true" :aria-label="t('library.editNode')">
         <header class="modal-head">
           <h2 class="modal-title">{{ t('library.editNode') }}</h2>
@@ -1315,7 +1315,7 @@ onMounted(() => {
       </div>
     </div>
     <!-- ─── 指令编辑弹窗 ─── -->
-    <div v-if="cmdEditorOpen" class="modal-scrim" @click.self="cmdEditorOpen = false">
+    <div v-if="cmdEditorOpen" class="modal-scrim" v-backdrop-close="() => (cmdEditorOpen = false)">
       <div class="modal" role="dialog" aria-modal="true" :aria-label="t('library.editCommand')">
         <header class="modal-head">
           <h2 class="modal-title">{{ cmdEditingId ? t('library.editCommand') : t('library.newCommand') }}</h2>

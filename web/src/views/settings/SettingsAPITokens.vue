@@ -542,7 +542,7 @@ async function confirmRevoke(): Promise<void> {
       </ul>
     </div>
 
-    <div v-if="modalOpen" class="modal-backdrop" @click.self="closeModal">
+    <div v-if="modalOpen" class="modal-backdrop" v-backdrop-close="closeModal">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tok-modal-title">
         <h3 id="tok-modal-title" class="modal-title">
           {{
@@ -777,7 +777,7 @@ async function confirmRevoke(): Promise<void> {
       </div>
     </div>
 
-    <div v-if="guideOpen" class="modal-backdrop" @click.self="closeGuide">
+    <div v-if="guideOpen" class="modal-backdrop" v-backdrop-close="closeGuide">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tok-guide-title">
         <h3 id="tok-guide-title" class="modal-title">{{ t('settingsAPITokens.guide.title') }}</h3>
         <p class="modal-text">{{ t('settingsAPITokens.guide.hint') }}</p>
@@ -794,7 +794,7 @@ async function confirmRevoke(): Promise<void> {
       </div>
     </div>
 
-    <div v-if="revokeOpen" class="modal-backdrop" @click.self="closeRevoke">
+    <div v-if="revokeOpen" class="modal-backdrop" v-backdrop-close="closeRevoke">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tok-revoke-title">
         <h3 id="tok-revoke-title" class="modal-title">{{ t('settingsAPITokens.revokeTitle') }}</h3>
         <div v-if="revokeBanner" class="banner banner--error" role="alert">{{ revokeBanner }}</div>

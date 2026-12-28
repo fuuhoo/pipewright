@@ -12,6 +12,7 @@ import { i18n, setLocale } from '../i18n'
 import { PERM_LABEL_KEY } from '../lib/roleEditor'
 import type { PermId, ResourceKind, SessionUser } from '../api/auth'
 import { useSessionStore } from '../stores/session'
+import { vBackdropClose } from '../lib/backdropClose'
 
 // 组件普遍使用 useI18n() → 全局为所有 mount 安装 i18n 插件,避免每个 spec 重复配置。
 // locale 钉到 zh-CN(产品默认),让既有「断言中文文案」的组件测试保持确定性。
@@ -40,6 +41,7 @@ const fullSession: SessionUser = {
 useSessionStore().setUser(fullSession)
 
 config.global.plugins = [...(config.global.plugins ?? []), i18n, pinia]
+config.global.directives = { ...(config.global.directives ?? {}), 'backdrop-close': vBackdropClose }
 
 // Node 25 ships a native global `localStorage` stub (the `--localstorage-file`
 // experiment) that shadows jsdom's implementation but lacks getItem/clear/etc.

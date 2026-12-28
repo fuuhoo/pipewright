@@ -990,7 +990,7 @@ const hasAccountForCa = computed(() => {
       :aria-label="t('certs.createTitle')"
       aria-modal="true"
       @keydown.esc="createBusy || (modal = '')"
-      @click.self="!createBusy && (modal = '')"
+      v-backdrop-close="() => !createBusy && (modal = '')"
     >
       <div class="modal modal--wide">
         <div class="modal-head">
@@ -1205,7 +1205,7 @@ const hasAccountForCa = computed(() => {
       :aria-label="modal === 'replace' ? t('certs.replaceTitle') : t('certs.importTitle')"
       aria-modal="true"
       @keydown.esc="pemBusy || (modal = '')"
-      @click.self="!pemBusy && (modal = '')"
+      v-backdrop-close="() => !pemBusy && (modal = '')"
     >
       <div class="modal modal--wide">
         <div class="modal-head">
@@ -1310,7 +1310,7 @@ const hasAccountForCa = computed(() => {
       :aria-label="t('certs.detailTitle', { domain: detail.domain })"
       aria-modal="true"
       @keydown.esc="closeDetail"
-      @click.self="closeDetail"
+      v-backdrop-close="closeDetail"
     >
       <div class="modal modal--wide">
         <div class="modal-head">
@@ -1548,7 +1548,7 @@ const hasAccountForCa = computed(() => {
       :aria-label="t('certs.accountsTitle')"
       aria-modal="true"
       @keydown.esc="modal = ''"
-      @click.self="modal = ''"
+      v-backdrop-close="() => (modal = '')"
     >
       <div class="modal">
         <div class="modal-head">

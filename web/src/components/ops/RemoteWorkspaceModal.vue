@@ -145,7 +145,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="rw-backdrop" :class="{ 'rw-backdrop--dragging': dragging, 'rw-backdrop--full': fullscreen }" @click.self="emit('close')">
+  <div class="rw-backdrop" :class="{ 'rw-backdrop--dragging': dragging, 'rw-backdrop--full': fullscreen }" v-backdrop-close="() => emit('close')">
     <div
       class="rw-modal"
       :class="{ 'rw-modal--full': fullscreen }"

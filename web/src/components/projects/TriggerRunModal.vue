@@ -187,7 +187,7 @@ async function handleSubmit(): Promise<void> {
       :aria-label="t('projects.triggerDialogAria', { name: project.name })"
       aria-modal="true"
       @keydown.esc="close"
-      @click.self="close"
+      v-backdrop-close="close"
     >
       <div class="modal modal--sm">
         <!-- Header -->

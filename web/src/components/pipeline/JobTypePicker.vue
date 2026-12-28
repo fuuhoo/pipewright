@@ -107,7 +107,7 @@ watch(
       <div
         v-if="open"
         class="jtp-overlay"
-        @click.self="emit('close')"
+        v-backdrop-close="() => emit('close')"
         @keydown="onKeydown"
       >
         <div

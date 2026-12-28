@@ -824,7 +824,7 @@ async function runImport(dryRun: boolean): Promise<void> {
     </table>
 
     <!-- ── add / edit modal ── -->
-    <div v-if="modalOpen" class="modal-mask" @click.self="modalOpen = false">
+    <div v-if="modalOpen" class="modal-mask" v-backdrop-close="() => (modalOpen = false)">
       <div class="modal" role="dialog" :aria-label="t('buildEnvs.create')">
         <h2 class="modal-title">
           {{ editingId ? t('buildEnvs.edit') : t('buildEnvs.create') }}
@@ -893,7 +893,7 @@ async function runImport(dryRun: boolean): Promise<void> {
     </div>
 
     <!-- ── delete confirm ── -->
-    <div v-if="deleteOpen" class="modal-mask" @click.self="deleteOpen = false">
+    <div v-if="deleteOpen" class="modal-mask" v-backdrop-close="() => (deleteOpen = false)">
       <div class="modal modal--sm" role="dialog">
         <h2 class="modal-title">{{ t('buildEnvs.confirmDelete') }}</h2>
         <p class="modal-body">
@@ -915,7 +915,7 @@ async function runImport(dryRun: boolean): Promise<void> {
     </div>
 
     <!-- ── batch add ── -->
-    <div v-if="batchAddOpen" class="modal-mask" @click.self="batchAddOpen = false">
+    <div v-if="batchAddOpen" class="modal-mask" v-backdrop-close="() => (batchAddOpen = false)">
       <div class="modal" role="dialog" :aria-label="t('buildEnvs.batchAddTitle')">
         <h2 class="modal-title">{{ t('buildEnvs.batchAddTitle') }}</h2>
         <p class="modal-body">{{ t('buildEnvs.batchAddDesc') }}</p>
@@ -1072,7 +1072,7 @@ async function runImport(dryRun: boolean): Promise<void> {
     </div>
 
     <!-- ── batch delete confirm ── -->
-    <div v-if="batchDeleteOpen" class="modal-mask" @click.self="batchDeleteOpen = false">
+    <div v-if="batchDeleteOpen" class="modal-mask" v-backdrop-close="() => (batchDeleteOpen = false)">
       <div class="modal modal--sm" role="dialog" :aria-label="t('buildEnvs.batchDeleteTitle')">
         <h2 class="modal-title">{{ t('buildEnvs.batchDeleteTitle') }}</h2>
         <p class="modal-body">{{ t('buildEnvs.batchDeleteCount', { n: selectedEnvs.length }) }}</p>
@@ -1133,7 +1133,7 @@ async function runImport(dryRun: boolean): Promise<void> {
     </div>
 
     <!-- ── import ── -->
-    <div v-if="importOpen" class="modal-mask" @click.self="importOpen = false">
+    <div v-if="importOpen" class="modal-mask" v-backdrop-close="() => (importOpen = false)">
       <div class="modal" role="dialog" :aria-label="t('buildEnvs.importTitle')">
         <h2 class="modal-title">{{ t('buildEnvs.importTitle') }}</h2>
         <p class="modal-body">{{ t('buildEnvs.importDesc') }}</p>

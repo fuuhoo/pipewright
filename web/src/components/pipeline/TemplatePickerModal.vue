@@ -154,7 +154,7 @@ onMounted(loadTemplates)
 </script>
 
 <template>
-  <div class="scrim" @click.self="emit('close')">
+  <div class="scrim" v-backdrop-close="() => emit('close')">
     <div class="modal" role="dialog" aria-modal="true" :aria-label="t('pipelinePanels.tplAria')">
       <header class="head">
         <h2 class="title">{{ t('pipelinePanels.tplTitle') }}</h2>

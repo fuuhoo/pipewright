@@ -724,7 +724,7 @@ function isFailedStatus(status: RunStatus): boolean {
       :aria-label="t('runs.modalAria')"
       aria-modal="true"
       @keydown.esc="closeTriggerModal"
-      @click.self="closeTriggerModal"
+      v-backdrop-close="closeTriggerModal"
     >
       <div class="modal modal--sm">
         <!-- Header -->

@@ -1776,7 +1776,7 @@ async function onCopied(created: CopiedProject[]): Promise<void> {
       :aria-label="t('projects.newProject')"
       aria-modal="true"
       @keydown.esc="closeCreateModal"
-      @click.self="closeCreateModal"
+      v-backdrop-close="closeCreateModal"
     >
       <div class="modal">
         <!-- Header -->
@@ -2123,7 +2123,7 @@ async function onCopied(created: CopiedProject[]): Promise<void> {
       :aria-label="t('projects.repoTitle')"
       aria-modal="true"
       @keydown.esc="closeRepoModal"
-      @click.self="closeRepoModal"
+      v-backdrop-close="closeRepoModal"
     >
       <div class="modal">
         <div class="modal-head">
@@ -2302,7 +2302,7 @@ async function onCopied(created: CopiedProject[]): Promise<void> {
       :aria-label="t('projects.renameTitle')"
       aria-modal="true"
       @keydown.esc="closeRenameModal"
-      @click.self="closeRenameModal"
+      v-backdrop-close="closeRenameModal"
     >
       <div class="modal modal--sm">
         <div class="modal-head">
@@ -2392,7 +2392,7 @@ async function onCopied(created: CopiedProject[]): Promise<void> {
       :aria-label="t('groups.reassignTitle')"
       aria-modal="true"
       @keydown.esc="closeGroupModal"
-      @click.self="closeGroupModal"
+      v-backdrop-close="closeGroupModal"
     >
       <div class="modal modal--sm">
         <div class="modal-head">
@@ -2467,7 +2467,7 @@ async function onCopied(created: CopiedProject[]): Promise<void> {
       :aria-label="t('services.assignTitle')"
       aria-modal="true"
       @keydown.esc="closeServiceModal"
-      @click.self="closeServiceModal"
+      v-backdrop-close="closeServiceModal"
     >
       <div class="modal modal--sm">
         <div class="modal-head">
@@ -2550,7 +2550,7 @@ async function onCopied(created: CopiedProject[]): Promise<void> {
       :aria-label="t('projects.tagsEditTitle')"
       aria-modal="true"
       @keydown.esc="closeTagsModal"
-      @click.self="closeTagsModal"
+      v-backdrop-close="closeTagsModal"
     >
       <div class="modal modal--sm">
         <div class="modal-head">
@@ -2654,7 +2654,7 @@ async function onCopied(created: CopiedProject[]): Promise<void> {
       :aria-label="t('services.manageTitle')"
       aria-modal="true"
       @keydown.esc="servicesModalOpen = false"
-      @click.self="servicesModalOpen = false"
+      v-backdrop-close="() => (servicesModalOpen = false)"
     >
       <div class="modal">
         <div class="modal-head">
@@ -2802,7 +2802,7 @@ async function onCopied(created: CopiedProject[]): Promise<void> {
       :aria-label="t('projects.deleteDialogAria')"
       aria-modal="true"
       @keydown.esc="closeDeleteModal"
-      @click.self="closeDeleteModal"
+      v-backdrop-close="closeDeleteModal"
     >
       <div class="modal modal--sm">
         <div class="modal-head">

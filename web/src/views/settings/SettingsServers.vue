@@ -569,7 +569,7 @@ async function handleTest(s: Server): Promise<void> {
     </div>
 
     <!-- ─── add / edit modal ──────────────────────────────────────────────────── -->
-    <div v-if="modalOpen" class="modal-backdrop" @click.self="closeModal">
+    <div v-if="modalOpen" class="modal-backdrop" v-backdrop-close="closeModal">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="server-modal-title">
         <h3 id="server-modal-title" class="modal-title">
           {{ modalMode === 'add' ? t('settingsServers.addServer') : t('settingsServers.editServer') }}
@@ -657,7 +657,7 @@ async function handleTest(s: Server): Promise<void> {
     </div>
 
     <!-- ─── delete confirm modal ──────────────────────────────────────────────── -->
-    <div v-if="deleteModalOpen" class="modal-backdrop" @click.self="closeDeleteModal">
+    <div v-if="deleteModalOpen" class="modal-backdrop" v-backdrop-close="closeDeleteModal">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="server-del-title">
         <h3 id="server-del-title" class="modal-title">{{ t('settingsServers.deleteServer') }}</h3>
         <div v-if="deleteBanner" class="banner banner--error" role="alert">{{ deleteBanner }}</div>
@@ -676,7 +676,7 @@ async function handleTest(s: Server): Promise<void> {
     </div>
 
     <!-- ─── service logs modal (Story 6-2, FR-16) ─────────────────────────────── -->
-    <div v-if="logsModalOpen" class="modal-backdrop" @click.self="closeLogsModal">
+    <div v-if="logsModalOpen" class="modal-backdrop" v-backdrop-close="closeLogsModal">
       <div class="modal modal--wide" role="dialog" aria-modal="true" aria-labelledby="server-logs-title">
         <div class="logs-modal-head">
           <h3 id="server-logs-title" class="modal-title">
@@ -696,7 +696,7 @@ async function handleTest(s: Server): Promise<void> {
     </div>
 
     <!-- ─── service operations modal (Story 6-3, FR-17) ───────────────────────── -->
-    <div v-if="opsModalOpen" class="modal-backdrop" @click.self="closeOpsModal">
+    <div v-if="opsModalOpen" class="modal-backdrop" v-backdrop-close="closeOpsModal">
       <div class="modal" role="dialog" aria-modal="true" aria-labelledby="server-ops-title">
         <div class="logs-modal-head">
           <h3 id="server-ops-title" class="modal-title">

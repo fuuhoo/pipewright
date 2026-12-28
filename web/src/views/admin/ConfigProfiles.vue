@@ -305,7 +305,7 @@ async function confirmDelete(): Promise<void> {
     </table>
 
     <!-- ── add / edit ── -->
-    <div v-if="modalOpen" class="modal-mask" @click.self="modalOpen = false">
+    <div v-if="modalOpen" class="modal-mask" v-backdrop-close="() => (modalOpen = false)">
       <div class="modal" role="dialog">
         <h2 class="modal-title">
           {{ editingId ? t('configProfiles.edit') : t('configProfiles.create') }}
@@ -422,7 +422,7 @@ async function confirmDelete(): Promise<void> {
     </div>
 
     <!-- ── delete ── -->
-    <div v-if="deleteOpen" class="modal-mask" @click.self="deleteOpen = false">
+    <div v-if="deleteOpen" class="modal-mask" v-backdrop-close="() => (deleteOpen = false)">
       <div class="modal modal--sm" role="dialog">
         <h2 class="modal-title">{{ t('configProfiles.confirmDelete') }}</h2>
         <p class="modal-body"><strong>{{ deleting?.name }}</strong></p>
