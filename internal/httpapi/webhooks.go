@@ -109,7 +109,8 @@ func makeWebhookHandler(rc *trigger.Receiver) http.HandlerFunc {
 }
 
 // makeManualRunHandler 返回 POST /api/projects/{id}/runs handler(认证 + CSRF;手动触发）。
-// body {branch, commit?, tag?, serverId?, params?};actor=admin;成功 → 201 冻结 run-detail DTO。
+// body {branch, commit?, tag?, serverId?, params?, triggerSource?};actor=admin;成功 → 201 冻结 run-detail DTO。
+// triggerSource=mcp 表示请求来自 MCP 工具 trigger_run(其余/缺省一律记 manual),只影响运行记录的触发来源标注。
 // tag 与 commit 互斥;指定 tag 时解析为固定 commit SHA,保证发布代码不受后续分支/tag 移动影响。
 // serverId 只在「该流水线部署节点配置过 + 本次请求可见」时接受,仅作运行记录标注,
 // 不改变部署落点;不合法 → 422 invalid_server,不创建运行。
@@ -126,11 +127,12 @@ func makeManualRunHandler(
 		id := chi.URLParam(r, "id")
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
 		var req struct {
-			Branch   string            `json:"branch"`
-			Commit   string            `json:"commit"`
-			Tag      string            `json:"tag"`
-			ServerID string            `json:"serverId"`
-			Params   map[string]string `json:"params"`
+			Branch        string            `json:"branch"`
+			Commit        string            `json:"commit"`
+			Tag           string            `json:"tag"`
+			ServerID      string            `json:"serverId"`
+			Params        map[string]string `json:"params"`
+			TriggerSource string            `json:"triggerSource"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", "请求体格式错误")
@@ -215,8 +217,12 @@ func makeManualRunHandler(
 			}
 			runParams = resolved
 		}
+		triggerType := run.TriggerManual
+		if strings.EqualFold(strings.TrimSpace(req.TriggerSource), "mcp") {
+			triggerType = run.TriggerMCP
+		}
 		rn, err := svc.Create(r.Context(), id, run.Trigger{
-			Type:       run.TriggerManual,
+			Type:       triggerType,
 			Branch:     branch,
 			Commit:     commit,
 			Actor:      "admin",

@@ -734,7 +734,7 @@ func TestMCP_ProjectAndPipelineFlow(t *testing.T) {
 		{http.MethodPost, "/api/projects", "", []string{`"name":"新项目"`}},
 		{http.MethodPost, "/api/projects/p2/pipeline/import", "", []string{`"save":true`}},
 		{http.MethodGet, "/api/build-envs", "language=node", nil},
-		{http.MethodPost, "/api/projects/p2/runs", "", []string{`"params":{"K":"V"}`, `"tag":"v1.2.3"`, `"serverId":"srv-1"`}},
+		{http.MethodPost, "/api/projects/p2/runs", "", []string{`"params":{"K":"V"}`, `"tag":"v1.2.3"`, `"serverId":"srv-1"`, `"triggerSource":"mcp"`}},
 		{http.MethodGet, "/api/runs/r1", "", nil},
 		{http.MethodGet, "/api/runs/r1/logs", "sinceSeq=0", nil},
 		{http.MethodPost, "/api/runs/r1/cancel", "", nil},

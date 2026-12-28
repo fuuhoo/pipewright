@@ -598,6 +598,12 @@ function stepConfig(status: StepStatus): StepConfig {
 
 function shortId(id: string): string { return id.slice(0, 8) }
 
+function triggerLabel(type: string): string {
+  if (type === 'webhook') return 'Webhook'
+  if (type === 'mcp') return 'MCP'
+  return t('runDetail.triggerManual')
+}
+
 function shortCommit(commit: string): string {
   return commit.length > 7 ? commit.slice(0, 7) : commit
 }
@@ -828,7 +834,7 @@ function nodeClass(status: StepStatus): string {
           </div>
           <div class="meta-item">
             <span class="meta-key">{{ t('runDetail.metaTrigger') }}</span>
-            <span class="meta-val">{{ run.trigger.type === 'webhook' ? 'Webhook' : t('runDetail.triggerManual') }} · {{ run.trigger.actor }}</span>
+            <span class="meta-val">{{ triggerLabel(run.trigger.type) }} · {{ run.trigger.actor }}</span>
           </div>
           <div v-if="run.trigger.serverName" class="meta-item">
             <span class="meta-key">{{ t('runDetail.metaServer') }}</span>

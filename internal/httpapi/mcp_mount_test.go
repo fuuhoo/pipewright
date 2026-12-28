@@ -199,6 +199,10 @@ func TestMCP_MountedEndToEnd(t *testing.T) {
 	if runID == "" {
 		t.Fatalf("没拿到运行 id: %+v", triggered)
 	}
+	// MCP 触发的运行要如实记为 mcp,不能与页面手动触发混成 manual(列表与详情据此区分显示)。
+	if trig, _ := triggered["trigger"].(map[string]any); trig["type"] != "mcp" {
+		t.Errorf("MCP 触发的 trigger.type = %v, 期望 mcp", trig["type"])
+	}
 
 	// trigger 只发车,状态靠轮询 —— 这条就是给 AI 的「不要只看返回值」。
 	var detail struct {

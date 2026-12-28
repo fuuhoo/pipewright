@@ -417,8 +417,10 @@ function formatTime(iso: string): string {
   return d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
-function triggerTypeLabel(type: 'webhook' | 'manual'): string {
-  return type === 'webhook' ? 'Webhook' : t('runs.triggerManual')
+function triggerTypeLabel(type: 'webhook' | 'manual' | 'mcp'): string {
+  if (type === 'webhook') return 'Webhook'
+  if (type === 'mcp') return 'MCP'
+  return t('runs.triggerManual')
 }
 
 function isFailedStatus(status: RunStatus): boolean {

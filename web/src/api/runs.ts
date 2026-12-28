@@ -57,7 +57,7 @@ export interface RunStep {
 // ─── Trigger ─────────────────────────────────────────────────────────────────
 
 export interface RunTrigger {
-  type: 'webhook' | 'manual'
+  type: 'webhook' | 'manual' | 'mcp'
   branch: string
   commit: string
   actor: string

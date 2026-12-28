@@ -224,7 +224,7 @@ serverId 只在流水线配置了候选主机时使用(须是候选之一,否则
 			if err != nil {
 				return nil, nil, err
 			}
-			body := map[string]any{"branch": in.Branch, "commit": in.Commit, "tag": in.Tag, "serverId": in.ServerID}
+			body := map[string]any{"branch": in.Branch, "commit": in.Commit, "tag": in.Tag, "serverId": in.ServerID, "triggerSource": "mcp"}
 			if len(in.Params) > 0 {
 				body["params"] = in.Params
 			}

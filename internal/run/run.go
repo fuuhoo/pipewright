@@ -71,6 +71,8 @@ const (
 	TriggerSchedule = "schedule"
 	// TriggerChain 表示由上游流水线成功后串联触发(Story FR-8-11;由 internal/chain 串联钩子创建)。
 	TriggerChain = "chain"
+	// TriggerMCP 表示由 MCP 工具 trigger_run 触发(经同一手动触发端点,请求体带 triggerSource=mcp)。
+	TriggerMCP = "mcp"
 )
 
 // 领域错误。错误体不含敏感数据。
@@ -101,7 +103,7 @@ var (
 // 解析出的**运行内部元数据**(供 Epic 4 的 targets 扇出消费);它们**不进入**冻结的
 // run-detail DTO 输出(骨架所有权),仅持久化到 pipeline_runs 的内部列。
 type Trigger struct {
-	Type   string // webhook | manual
+	Type   string // webhook | manual | mcp | schedule | chain
 	Branch string
 	Commit string
 	Actor  string
