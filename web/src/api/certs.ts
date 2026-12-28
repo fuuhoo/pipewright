@@ -9,6 +9,8 @@
  *   POST   /api/certs/accounts         → AcmeAccount              (cert.manage,EAB key 只写不回显)
  *   POST   /api/certs/import           → Cert                     (cert.manage,导入已有证书)
  *   POST   /api/certs/check            → CheckReport              (cert.manage,**会当场续期并铺发**)
+ *   GET    /api/certs/settings         → CertSettings             (cert.view,每日自动检查时间)
+ *   PUT    /api/certs/settings         → CertSettings             (cert.manage,传 { checkTime: 'HH:MM' })
  *   GET    /api/certs/{id}             → Cert(含 certPem/chainPem)
  *   DELETE /api/certs/{id}             → 204
  *   POST   /api/certs/{id}/replace     → Cert                     (换正文,落点配置一行不动)
@@ -110,6 +112,13 @@ export interface CertBundle {
   chainPem: string
   fullchain: string
   privateKey: string
+}
+
+/** 证书巡检的全局设置(单例):每天按 checkTime 在服务器本地时区自动检查。 */
+export interface CertSettings {
+  /** 24 小时制 HH:MM,默认 09:00。 */
+  checkTime: string
+  updatedAt: string
 }
 
 export interface DeployResult {
@@ -225,6 +234,15 @@ export async function deleteCert(id: string): Promise<void> {
 
 export async function checkCerts(): Promise<CheckReport> {
   return http.post<CheckReport>('/api/certs/check', {})
+}
+
+/** 每日自动检查时间设置(读要 cert.view,改要 cert.manage)。 */
+export async function getCertSettings(): Promise<CertSettings> {
+  return http.get<CertSettings>('/api/certs/settings')
+}
+
+export async function updateCertSettings(checkTime: string): Promise<CertSettings> {
+  return http.put<CertSettings>('/api/certs/settings', { checkTime })
 }
 
 export async function getCertBundle(id: string): Promise<CertBundle> {

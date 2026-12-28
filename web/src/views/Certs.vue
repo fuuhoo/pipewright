@@ -38,6 +38,7 @@ import {
   deployCert,
   getCert,
   getCertBundle,
+  getCertSettings,
   importCert,
   listAcmeAccounts,
   listCerts,
@@ -48,6 +49,7 @@ import {
   setAutoRenew,
   setRenewWindow,
   updateCertTarget,
+  updateCertSettings,
   issueCert,
   type AcmeAccount,
   type CaOption,
@@ -122,7 +124,39 @@ async function load(): Promise<void> {
   }
 }
 
+/** 每日自动检查时间;默认 09:00,读不到设置时保留默认且不影响证书列表。 */
+const checkTime = ref('09:00')
+const scheduleBusy = ref(false)
+
+async function loadSettings(): Promise<void> {
+  try {
+    const st = await getCertSettings()
+    if (st.checkTime) checkTime.value = st.checkTime
+  } catch {
+    // 设置读取失败不阻塞页面,按默认值展示
+  }
+}
+
+async function saveCheckTime(e: Event): Promise<void> {
+  const input = e.target as HTMLInputElement
+  const val = input.value
+  if (!val || val === checkTime.value) return
+  scheduleBusy.value = true
+  try {
+    const st = await updateCertSettings(val)
+    checkTime.value = st.checkTime || val
+    input.value = checkTime.value
+    toast.success(t('certs.scheduleSaved'), { detail: t('certs.scheduleSavedDetail', { time: checkTime.value }) })
+  } catch (err) {
+    input.value = checkTime.value
+    toast.error(t('certs.errSave'), { detail: errText(err, t('certs.errSaveRetry')) })
+  } finally {
+    scheduleBusy.value = false
+  }
+}
+
 onMounted(load)
+onMounted(loadSettings)
 
 /** 就地替换某一行的数据(签发 / 续期开关这些写响应都会带回新行)。 */
 function upsertRow(c: Cert): void {
@@ -498,6 +532,11 @@ async function submitPem(): Promise<void> {
 // ─── 详情弹窗(正文 + 落点)────────────────────────────────────────────────────
 const detail = ref<Cert | null>(null)
 const detailTargets = ref<CertTarget[]>([])
+const detailExpiryText = computed(() => {
+  const c = detail.value
+  if (!c || !c.notAfter) return fmtDateTime('')
+  return `${fmtDateTime(c.notAfter)} ${expiryText(c)}`
+})
 const detailBusy = ref(false)
 const detailError = ref('')
 const showPem = ref(false)
@@ -807,6 +846,18 @@ const hasAccountForCa = computed(() => {
         <p class="section-desc">{{ t('certs.desc') }}</p>
       </div>
       <div class="head-actions">
+        <label class="schedule-ctl" :title="canManage ? t('certs.scheduleHint') : t('certs.needManageTip')">
+          <span class="schedule-label">{{ t('certs.scheduleLabel') }}</span>
+          <input
+            class="schedule-time"
+            type="time"
+            :value="checkTime"
+            :disabled="!canManage || scheduleBusy"
+            :aria-label="t('certs.scheduleAria')"
+            @change="saveCheckTime"
+          />
+          <span v-if="scheduleBusy" class="spinner spinner--dim" aria-hidden="true" />
+        </label>
         <button class="btn-secondary" :disabled="!canManage || checking" :title="canManage ? t('certs.checkHint') : t('certs.needManageTip')" @click="runCheck">
           <span v-if="checking" class="spinner spinner--dim" aria-hidden="true" />
           <NIcon v-else :size="14"><ShieldCheck /></NIcon>
@@ -1324,7 +1375,7 @@ const hasAccountForCa = computed(() => {
       @keydown.esc="closeDetail"
       v-backdrop-close="closeDetail"
     >
-      <div class="modal modal--wide">
+      <div class="modal modal--wide modal--detail">
         <div class="modal-head">
           <div class="modal-icon" aria-hidden="true"><NIcon :size="18"><Certificate /></NIcon></div>
           <div>
@@ -1343,16 +1394,19 @@ const hasAccountForCa = computed(() => {
 
         <div class="detail-body">
           <dl class="info">
-            <div><dt>{{ t('certs.infoNotBefore') }}</dt><dd class="mono">{{ fmtDateTime(detail.notBefore) }}</dd></div>
-            <div><dt>{{ t('certs.infoNotAfter') }}</dt><dd class="mono">{{ fmtDateTime(detail.notAfter) }} {{ detail.notAfter ? expiryText(detail) : '' }}</dd></div>
-            <div><dt>{{ t('certs.infoIssuer') }}</dt><dd>{{ detail.issuer || '—' }}</dd></div>
-            <div><dt>{{ t('certs.infoSerial') }}</dt><dd class="mono">{{ detail.serial || '—' }}</dd></div>
-            <div><dt>{{ t('certs.infoSans') }}</dt><dd>{{ (detail.sans ?? []).join('、') || '—' }}</dd></div>
-            <div><dt>{{ t('certs.infoChecked') }}</dt><dd class="mono">{{ fmtDateTime(detail.checkedAt) }}</dd></div>
+            <div><dt>{{ t('certs.infoNotBefore') }}</dt><dd class="mono" :title="fmtDateTime(detail.notBefore)">{{ fmtDateTime(detail.notBefore) }}</dd></div>
+            <div><dt>{{ t('certs.infoNotAfter') }}</dt><dd class="mono" :title="detailExpiryText"><template>{{ fmtDateTime(detail.notAfter) }} {{ detail.notAfter ? expiryText(detail) : '' }}</template></dd></div>
+            <div><dt>{{ t('certs.infoIssuer') }}</dt><dd :title="detail.issuer || ''">{{ detail.issuer || '—' }}</dd></div>
+            <div><dt>{{ t('certs.infoSerial') }}</dt><dd class="mono" :title="detail.serial || ''">{{ detail.serial || '—' }}</dd></div>
+            <div><dt>{{ t('certs.infoChecked') }}</dt><dd class="mono" :title="fmtDateTime(detail.checkedAt)">{{ fmtDateTime(detail.checkedAt) }}</dd></div>
+            <div class="info-wide"><dt>{{ t('certs.infoSans') }}</dt><dd :title="(detail.sans ?? []).join('、')">{{ (detail.sans ?? []).join('、') || '—' }}</dd></div>
           </dl>
 
           <form v-if="detail.source === 'acme'" class="renew-row" novalidate @submit.prevent="saveRenewWindow">
-            <label class="field-label" for="detail-renew-days">{{ t('certs.fieldRenewDays') }}</label>
+            <div class="renew-row-text">
+              <label class="field-label" for="detail-renew-days">{{ t('certs.fieldRenewDays') }}</label>
+              <span class="field-hint">{{ t('certs.renewDaysNow', { days: renewWindowDays(detail) }) }}</span>
+            </div>
             <div class="renew-row-controls">
               <input
                 id="detail-renew-days"
@@ -1372,8 +1426,7 @@ const hasAccountForCa = computed(() => {
                 {{ renewBusy ? t('certs.working') : t('certs.saveRenewDays') }}
               </button>
             </div>
-            <span class="field-hint">{{ t('certs.renewDaysNow', { days: renewWindowDays(detail) }) }}</span>
-            <span v-if="renewError" class="field-error" role="alert">{{ renewError }}</span>
+            <span v-if="renewError" class="field-error renew-row-error" role="alert">{{ renewError }}</span>
           </form>
 
           <div class="pem-bar">
@@ -1387,11 +1440,13 @@ const hasAccountForCa = computed(() => {
           </div>
 
           <div class="targets-head">
-            <h4 class="sub-title">{{ t('certs.targetsTitle') }}</h4>
-            <p class="sub-desc">{{ t('certs.targetsDesc') }}</p>
+            <div class="targets-head-text">
+              <h4 class="sub-title">{{ t('certs.targetsTitle') }}</h4>
+              <p class="sub-desc">{{ t('certs.targetsDesc') }}</p>
+            </div>
             <button
               v-if="canManage"
-              class="btn-secondary btn-sm"
+              class="btn-secondary btn-sm targets-add"
               type="button"
               :disabled="targetBusy || detailBusy"
               @click="openTargetForm()"
@@ -1402,42 +1457,62 @@ const hasAccountForCa = computed(() => {
           <div v-else-if="detailTargets.length === 0 && !targetFormOpen" class="targets-empty">
             {{ t('certs.targetsEmpty') }}
           </div>
-          <table v-else class="targets">
-            <thead>
-              <tr>
-                <th>{{ t('certs.colHost') }}</th>
-                <th>{{ t('certs.colCertPath') }}</th>
-                <th>{{ t('certs.colKeyPath') }}</th>
-                <th>{{ t('certs.colAutoDeploy') }}</th>
-                <th>{{ t('certs.colLast') }}</th>
-                <th v-if="canManage" />
-              </tr>
-            </thead>
-            <tbody>
-              <tr v-for="t2 in detailTargets" :key="t2.id">
-                <td>{{ serverName(t2.serverId) }}</td>
-                <td class="mono">{{ t2.certPath }}</td>
-                <td class="mono">{{ t2.keyPath }}</td>
-                <td>{{ t2.autoDeploy ? t('certs.on') : t('certs.off') }}</td>
-                <td>
-                  <span :class="targetResult(t2).ok ? 'res--ok' : 'res--bad'">
-                    <NIcon :size="12"><CircleCheck v-if="targetResult(t2).ok" /><CircleX v-else /></NIcon>
-                    {{ targetResult(t2).label }}
-                  </span>
-                  <span v-if="t2.lastError" class="res-err" :title="t2.lastError">{{ t2.lastError }}</span>
-                  <div v-if="t2.postCommand" class="mono cmd" :title="t('certs.postCommandTitle')">{{ t2.postCommand }}</div>
-                </td>
-                <td v-if="canManage" class="row-ops">
-                  <button class="op-btn op-btn--icon" type="button" :disabled="targetBusy" :title="t('certs.editTarget')" @click="openTargetForm(t2)">
-                    <NIcon :size="12"><Pencil /></NIcon>
-                  </button>
-                  <button class="op-btn op-btn--danger op-btn--icon" type="button" :disabled="targetBusy" :title="t('certs.deleteTarget')" @click="removeTarget(t2)">
-                    <NIcon :size="12"><Trash /></NIcon>
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
+          <div v-else class="targets-wrap">
+            <table class="targets targets--detail">
+              <thead>
+                <tr>
+                  <th>{{ t('certs.colHost') }}</th>
+                  <th>{{ t('certs.colCertPath') }}</th>
+                  <th>{{ t('certs.colKeyPath') }}</th>
+                  <th>{{ t('certs.colAutoDeploy') }}</th>
+                  <th>{{ t('certs.colLast') }}</th>
+                  <th v-if="canManage" />
+                </tr>
+              </thead>
+              <tbody>
+                <template v-for="t2 in detailTargets" :key="t2.id">
+                  <tr>
+                    <td class="cell-host" :title="serverName(t2.serverId)">{{ serverName(t2.serverId) }}</td>
+                    <td class="mono cell-path" :title="t2.certPath">{{ t2.certPath }}</td>
+                    <td class="mono cell-path" :title="t2.keyPath">{{ t2.keyPath }}</td>
+                    <td class="cell-auto">{{ t2.autoDeploy ? t('certs.on') : t('certs.off') }}</td>
+                    <td class="cell-last">
+                      <span class="cell-last-result" :class="targetResult(t2).ok ? 'res--ok' : 'res--bad'">
+                        <NIcon :size="12"><CircleCheck v-if="targetResult(t2).ok" /><CircleX v-else /></NIcon>
+                        <span class="cell-last-label" :title="targetResult(t2).label">{{ targetResult(t2).label }}</span>
+                      </span>
+                    </td>
+                    <td v-if="canManage" class="row-ops">
+                      <button class="op-btn op-btn--icon" type="button" :disabled="targetBusy" :title="t('certs.editTarget')" @click="openTargetForm(t2)">
+                        <NIcon :size="12"><Pencil /></NIcon>
+                      </button>
+                      <button class="op-btn op-btn--danger op-btn--icon" type="button" :disabled="targetBusy" :title="t('certs.deleteTarget')" @click="removeTarget(t2)">
+                        <NIcon :size="12"><Trash /></NIcon>
+                      </button>
+                    </td>
+                  </tr>
+                  <tr v-if="t2.lastError || t2.preCommand || t2.postCommand" class="target-extra">
+                    <td :colspan="canManage ? 6 : 5">
+                      <div class="target-extra-inner">
+                        <div v-if="t2.lastError" class="extra-line extra-line--err">
+                          <span class="extra-label">{{ t('certs.lastError') }}</span>
+                          <span class="extra-value">{{ t2.lastError }}</span>
+                        </div>
+                        <div v-if="t2.preCommand" class="extra-line">
+                          <span class="extra-label">{{ t('certs.fieldPreCommand') }}</span>
+                          <code class="extra-value mono" :title="t('certs.preCommandTitle')">{{ t2.preCommand }}</code>
+                        </div>
+                        <div v-if="t2.postCommand" class="extra-line">
+                          <span class="extra-label">{{ t('certs.fieldPostCommand') }}</span>
+                          <code class="extra-value mono" :title="t('certs.postCommandTitle')">{{ t2.postCommand }}</code>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
 
           <form v-if="targetFormOpen" class="target-form" novalidate @submit.prevent="submitTarget">
             <div v-if="targetBanner" class="banner banner--error" role="alert">{{ targetBanner }}</div>
@@ -1721,6 +1796,40 @@ const hasAccountForCa = computed(() => {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+.schedule-ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--rounded);
+  background: var(--color-card);
+  color: var(--color-dim);
+}
+.schedule-label {
+  font-size: 0.76rem;
+  color: var(--color-faint);
+  white-space: nowrap;
+}
+.schedule-time {
+  height: 26px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--color-text);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+}
+.schedule-time:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+.schedule-time:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .panel {
@@ -2234,6 +2343,17 @@ const hasAccountForCa = computed(() => {
 .modal--wide {
   max-width: 760px;
 }
+.modal--detail {
+  max-width: 960px;
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+}
+.modal--detail .modal-head,
+.modal--detail .modal-banner,
+.modal--detail .detail-footer {
+  flex-shrink: 0;
+}
 @keyframes modal-in {
   from { opacity: 0; transform: translateY(14px) scale(0.98); }
   to { opacity: 1; transform: none; }
@@ -2446,17 +2566,33 @@ const hasAccountForCa = computed(() => {
 /* 详情里的「到期前 N 天」一格 */
 .renew-row {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
   padding: 12px 14px;
   border: 1px solid var(--color-border);
   border-radius: var(--rounded);
   background: var(--color-inset);
 }
+.renew-row-text {
+  flex: 1 1 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
 .renew-row-controls {
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
+}
+.renew-row-controls .field-input--num {
+  flex: 0 0 140px;
+  width: 140px;
+}
+.renew-row-error {
+  flex-basis: 100%;
 }
 
 /* 详情体 */
@@ -2468,16 +2604,42 @@ const hasAccountForCa = computed(() => {
   max-height: 60vh;
   overflow: auto;
 }
+.modal--detail .detail-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+}
 .info {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 8px 18px;
+}
+.modal--detail .info {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 22px;
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--rounded);
+  background: var(--color-inset);
 }
 .info > div {
   display: flex;
   gap: 8px;
   align-items: baseline;
   min-width: 0;
+}
+.modal--detail .info > div {
+  flex-direction: column;
+  gap: 2px;
+}
+.info-wide {
+  grid-column: 1 / -1;
+}
+.modal--detail .info > div.info-wide {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 8px;
 }
 .info dt {
   font-size: 0.74rem;
@@ -2490,6 +2652,14 @@ const hasAccountForCa = computed(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+.modal--detail .info dd {
+  flex: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
 }
 .pem-bar {
   display: flex;
@@ -2525,11 +2695,20 @@ const hasAccountForCa = computed(() => {
 }
 .targets-head {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
   align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
 }
-.targets-head .btn-sm {
+.targets-head-text {
+  flex: 1 1 260px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.targets-add {
+  flex-shrink: 0;
   margin-top: 2px;
 }
 .targets-empty {
@@ -2564,10 +2743,55 @@ const hasAccountForCa = computed(() => {
 .targets tr:last-child td {
   border-bottom: none;
 }
-.row-ops {
-  display: flex;
-  gap: 5px;
-  justify-content: flex-end;
+.targets-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--rounded);
+  background: var(--color-card);
+}
+.targets--detail {
+  min-width: 760px;
+}
+.targets--detail th {
+  padding: 8px 10px;
+  background: var(--color-inset);
+  white-space: nowrap;
+}
+.targets--detail td {
+  padding: 9px 10px;
+}
+.targets--detail tbody tr:hover td {
+  background: var(--color-card-2);
+}
+.cell-host {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text);
+  font-weight: 500;
+}
+.cell-path {
+  font-size: 0.72rem;
+  line-height: 1.45;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  max-width: 260px;
+}
+.cell-auto,
+.cell-last {
+  white-space: nowrap;
+}
+.cell-last-result {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 220px;
+}
+.cell-last-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .res--ok {
   display: inline-flex;
@@ -2581,24 +2805,51 @@ const hasAccountForCa = computed(() => {
   gap: 4px;
   color: var(--color-faint);
 }
-.res-err {
-  display: block;
-  font-size: 0.7rem;
-  color: var(--color-red);
-  margin-top: 2px;
-  max-width: 40ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.row-ops {
+  display: flex;
+  gap: 5px;
+  justify-content: flex-end;
   white-space: nowrap;
 }
-.cmd {
-  font-size: 0.68rem;
+.targets--detail .target-extra td {
+  padding: 0 10px 9px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-card);
+}
+.targets--detail tbody tr.target-extra:hover td {
+  background: var(--color-card);
+}
+.target-extra-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: var(--rounded);
+  background: var(--color-inset);
+  font-size: 0.74rem;
+  line-height: 1.5;
+}
+.extra-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.extra-label {
+  flex: 0 0 72px;
   color: var(--color-faint);
-  margin-top: 3px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 40ch;
+  font-size: 0.7rem;
+}
+.extra-value {
+  flex: 1;
+  min-width: 0;
+  color: var(--color-dim);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+.extra-line--err .extra-value {
+  color: var(--color-red);
 }
 .target-form {
   display: flex;
@@ -2662,7 +2913,8 @@ const hasAccountForCa = computed(() => {
 .detail-footer {
   display: flex;
   align-items: center;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   padding: 14px 20px;
   border-top: 1px solid var(--color-border);
   background: var(--color-card-2);
@@ -2693,6 +2945,11 @@ const hasAccountForCa = computed(() => {
   to { transform: rotate(360deg); }
 }
 
+@media (max-width: 820px) {
+  .modal--detail .info {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (max-width: 640px) {
   .cert-row {
     grid-template-columns: 1fr 1fr;
@@ -2704,6 +2961,16 @@ const hasAccountForCa = computed(() => {
   .cert-ops {
     grid-column: 1 / -1;
     justify-content: flex-start;
+  }
+  .modal--detail .info {
+    grid-template-columns: 1fr;
+  }
+  .modal--detail .info > div.info-wide {
+    flex-direction: column;
+    gap: 2px;
+  }
+  .modal-scrim {
+    padding: 12px;
   }
 }
 

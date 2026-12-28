@@ -201,6 +201,8 @@ func writeCertError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalid_cert", "DNS-01 签发要先选一个 DNS 提供商")
 	case errors.Is(err, cert.ErrBadRenewWindow):
 		writeError(w, http.StatusBadRequest, "invalid_cert", "续期提前天数要填 1~365,或 0 表示用默认 30 天")
+	case errors.Is(err, cert.ErrBadCheckTime):
+		writeError(w, http.StatusBadRequest, "invalid_cert", "每日检查时间要填 24 小时制的 HH:MM(如 09:00)")
 	case errors.Is(err, cert.ErrEmptyPEM):
 		writeError(w, http.StatusUnprocessableEntity, "invalid_pem", "证书正文 PEM 不能为空")
 	case errors.Is(err, cert.ErrNoCertBlock):
@@ -973,6 +975,71 @@ func toCertCheckItems(items []cert.CheckItem) []certCheckItemDTO {
 		})
 	}
 	return out
+}
+
+// certSettingsDTO 是证书模块全局配置(每日自动检查时间)。
+type certSettingsDTO struct {
+	CheckTime string `json:"checkTime"`
+	UpdatedAt string `json:"updatedAt"`
+}
+
+func toCertSettingsDTO(st *cert.Settings) certSettingsDTO {
+	if st == nil {
+		st = &cert.Settings{CheckTime: cert.DefaultCheckTime}
+	}
+	return certSettingsDTO{CheckTime: st.CheckTime, UpdatedAt: fmtCertTime(st.UpdatedAt)}
+}
+
+// makeGetCertSettingsHandler 返回 GET /api/certs/settings handler:读取每日检查时间。
+func makeGetCertSettingsHandler(svc cert.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if svc == nil {
+			writeCertUnconfigured(w)
+			return
+		}
+		if !requireCertPerm(w, r, permCertView) {
+			return
+		}
+		st, err := svc.GetSettings(r.Context())
+		if err != nil {
+			writeCertError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, toCertSettingsDTO(st))
+	}
+}
+
+// makeSetCertSettingsHandler 返回 PUT /api/certs/settings handler:改每日检查时间(HH:MM)。
+// 它是后台自动续期扫描的节奏配置,所以吃 cert.manage 且留审计。
+func makeSetCertSettingsHandler(svc cert.Service, aud audit.Recorder, ac auth.Authenticator) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if svc == nil {
+			writeCertUnconfigured(w)
+			return
+		}
+		if !requireCertPerm(w, r, permCertManage) {
+			return
+		}
+		var req struct {
+			CheckTime string `json:"checkTime"`
+		}
+		if !decodeCertBody(w, r, &req) {
+			return
+		}
+		st, err := svc.SetSettings(r.Context(), cert.SettingsInput{CheckTime: req.CheckTime})
+		if err != nil {
+			writeCertError(w, err)
+			return
+		}
+		recordAuditFromRequest(r, aud, ac, audit.Entry{
+			Action:     audit.ActionCertSettingsUpdate,
+			TargetType: audit.TargetCertSettings,
+			TargetID:   "daily-check",
+			Detail:     map[string]any{"checkTime": st.CheckTime},
+			IP:         clientIP(r),
+		})
+		writeJSON(w, http.StatusOK, toCertSettingsDTO(st))
+	}
 }
 
 // makeCheckCertsHandler 返回 POST /api/certs/check handler:立刻扫一遍全部证书。

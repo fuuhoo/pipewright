@@ -130,6 +130,9 @@ type fakeCA struct {
 	accountAlreadyRegistered bool // 首次注册回 200(「这把密钥早注册过了」)
 	orderStatus              int  // new-order 的响应码(0 → 201);非 201 用来造下单失败
 
+	orderFailures int // 前 N 次下单被 CA 拒单(验证平台层签发重试)
+	orderAttempts int // 收到的 new-order 次数
+
 	mu            sync.Mutex
 	thumb         string   // 账户 JWK 的 RFC 7638 指纹(算 DNS-01 期望值要用)
 	hadEAB        bool     // 注册请求里带了 externalAccountBinding
@@ -318,6 +321,19 @@ func (f *fakeCA) handleNewAccount(w http.ResponseWriter, r *http.Request) {
 
 func (f *fakeCA) handleNewOrder(w http.ResponseWriter, r *http.Request) {
 	_, payload := f.openJWS(r)
+	f.mu.Lock()
+	f.orderAttempts++
+	transient := f.orderFailures > 0
+	if transient {
+		f.orderFailures--
+	}
+	f.mu.Unlock()
+	if transient {
+		f.nonce(w)
+		// 用 4xx:ACME 客户端自身对 5xx 会退避重试,那样分不清是它还是本平台的重试在生效。
+		writeProblem(w, http.StatusBadRequest, "urn:ietf:params:acme:error:rejectedIdentifier", "CA 临时拒单")
+		return
+	}
 	if f.orderStatus != 0 && f.orderStatus != http.StatusCreated {
 		f.nonce(w)
 		writeProblem(w, f.orderStatus, "urn:ietf:params:acme:error:rejectedIdentifier", "这串标识被 CA 拒了")
@@ -559,6 +575,8 @@ func newAcmeSvc(t *testing.T, db *sql.DB, txt *txtRecorder, dirURL string) *serv
 	}
 	s.propagateTimeout = 2 * time.Second
 	s.propagateInterval = 5 * time.Millisecond
+	// 重试等待在单测里压成 0:重试逻辑本身要覆盖,但不能每次失败都真睡几秒。
+	s.issueRetryDelay = 0
 	return s
 }
 
@@ -873,6 +891,7 @@ func TestIssueFailsWhenTXTNotVisible(t *testing.T) {
 	ctx := context.Background()
 	seedProvider(t, st.DB, "dns-1")
 
+	s.propagateTimeout = 20 * time.Millisecond
 	name := "_acme-challenge.bad.example.com"
 	txt.blockName = name // 提供商回执成功、实际没落库(DNS API 偶发行为)
 	id := seedAndRegister(t, s, CALetsEncryptStaging, "bad.example.com", nil)
@@ -927,6 +946,64 @@ func TestIssueKeepsWorkingCertificateOnFailure(t *testing.T) {
 	}
 	if c.LastError == "" {
 		t.Error("失败原因没落到 last_error")
+	}
+}
+
+func TestIssueRetriesAndSucceeds(t *testing.T) {
+	st := storetest.Open(t)
+	txt := newTXTRecorder()
+	f := newFakeCA(t, txt)
+	s := newAcmeSvc(t, st.DB, txt, f.directoryURL())
+	ctx := context.Background()
+	seedProvider(t, st.DB, "dns-1")
+
+	f.mu.Lock()
+	f.orderFailures = IssueMaxRetries // 首次 + 前 4 次重试都失败,第 5 次重试才成功
+	f.mu.Unlock()
+	id := seedAndRegister(t, s, CALetsEncryptStaging, "retry.example.com", nil)
+	got, err := s.Issue(ctx, id)
+	if err != nil {
+		t.Fatalf("第 %d 次尝试成功时应签成,实得 %v", IssueMaxRetries+1, err)
+	}
+	if got.Status != StatusIssued || got.LastError != "" {
+		t.Errorf("重试成功后状态 = %s lastError=%q", got.Status, got.LastError)
+	}
+	f.mu.Lock()
+	attempts := f.orderAttempts
+	f.mu.Unlock()
+	if attempts != IssueMaxRetries+1 {
+		t.Errorf("下单尝试次数 = %d,期望 %d(首次 + %d 次重试)", attempts, IssueMaxRetries+1, IssueMaxRetries)
+	}
+}
+
+func TestIssueStopsAfterMaxRetries(t *testing.T) {
+	st := storetest.Open(t)
+	txt := newTXTRecorder()
+	f := newFakeCA(t, txt)
+	s := newAcmeSvc(t, st.DB, txt, f.directoryURL())
+	ctx := context.Background()
+	seedProvider(t, st.DB, "dns-1")
+
+	f.mu.Lock()
+	f.orderFailures = IssueMaxRetries + 1 // 首次 + 5 次重试全失败
+	f.mu.Unlock()
+	id := seedAndRegister(t, s, CALetsEncryptStaging, "fail.example.com", nil)
+	_, err := s.Issue(ctx, id)
+	if !errors.Is(err, ErrIssueFailed) {
+		t.Fatalf("重试耗尽后应报签发失败,实得 %v", err)
+	}
+	if !strings.Contains(err.Error(), fmt.Sprintf("已重试 %d 次仍失败", IssueMaxRetries)) {
+		t.Errorf("错误里应写明已重试次数: %v", err)
+	}
+	f.mu.Lock()
+	attempts := f.orderAttempts
+	f.mu.Unlock()
+	if attempts != IssueMaxRetries+1 {
+		t.Errorf("失败后下单尝试次数 = %d,期望 %d(不能无限重试)", attempts, IssueMaxRetries+1)
+	}
+	got, err := s.Get(ctx, id)
+	if err != nil || got.Status != StatusFailed || got.LastError == "" {
+		t.Errorf("失败记录 = %v err=%v", got, err)
 	}
 }
 
@@ -1076,6 +1153,7 @@ func TestIssueCleansEarlierRecordsWhenLaterDomainFails(t *testing.T) {
 
 	// 第二个域名的写入被吞掉 → 整单失败;但**第一个**域名已经写下去的记录必须清掉,
 	// 否则它带着上一次的旧值留在那里,下一次签发会以同样的理由再失败一次。
+	s.issueRetries = 0 // 这一条只验单轮清理;重试行为由专门的用例覆盖。
 	a, b := "_acme-challenge.p1.example.com", "_acme-challenge.p2.example.com"
 	txt.blockName = b
 	id := seedAndRegister(t, s, CALetsEncryptStaging, "p1.example.com", []string{"p1.example.com", "p2.example.com"})

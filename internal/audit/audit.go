@@ -184,6 +184,9 @@ const (
 	// ActionCertCheck 是页面上的「立即检查」:它会就地续期并自动铺发,不只是一次只读扫描,
 	// 所以要留痕 —— 事后看「这张证书什么时候被谁触发的续期」,这一条和后台扫描器能区分开。
 	ActionCertCheck = "cert_check"
+	// ActionCertSettingsUpdate 改的是证书每日自动检查时间:它是后台自动续期扫描的触发节奏,
+	// 和续期窗口一样属于「平台会自己往外发请求」的配置变更,单独留痕。
+	ActionCertSettingsUpdate = "cert_settings_update"
 
 	// API 令牌(Bearer,机器客户端用)只记两件事:签发与撤销。
 	// 每次用令牌调接口**不**逐条审计 —— 那些动作本来就以归属人的 actor 落在各自业务线上
@@ -225,6 +228,8 @@ const (
 	TargetCertDeployment = "cert_target"
 	// TargetACMEAccount 与既有 TargetAccount(用户账户)不通用:这里记的是 CA 侧的账户密钥归属。
 	TargetACMEAccount = "acme_account"
+	// TargetCertSettings 是证书模块的全局配置(每日检查时间)。
+	TargetCertSettings = "cert_settings"
 	// TargetAPIToken 是一枚 API 令牌。与 TargetAccount 分开:令牌能离开浏览器长期活着,
 	// 出事时要单独把「哪把凭据」这条线筛出来,而不是混在账号流水里。
 	TargetAPIToken = "api_token"

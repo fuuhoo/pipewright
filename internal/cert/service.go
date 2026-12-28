@@ -81,6 +81,11 @@ type Service interface {
 	// 既不发通知也不写提醒时刻(页面上的「立即检查」用这条路)。见 monitor.go。
 	CheckOnce(ctx context.Context, notifier Notifier) (*CheckReport, error)
 
+	// GetSettings 返回证书全局配置(每日自动检查时间等)。
+	GetSettings(ctx context.Context) (*Settings, error)
+	// SetSettings 更新证书全局配置(检查时间归一为 HH:MM,非法 → ErrBadCheckTime)。
+	SetSettings(ctx context.Context, in SettingsInput) (*Settings, error)
+
 	// Accounts 返回已注册的 ACME 账户视图(不含账户私钥)。
 	Accounts(ctx context.Context) ([]Account, error)
 	// RegisterAccount 注册(或就地更新)一个 CA 的 ACME 账户:账户密钥首次生成后长期复用。
@@ -100,6 +105,8 @@ type service struct {
 	propagateTimeout  time.Duration                                            // 等记录可见的上限(0 = 不等)
 	propagateInterval time.Duration                                            // 轮询间隔
 	directory         func(ca CA) string                                       // CA → directory URL(测试里换成假 ACME 服务)
+	issueRetries      int                                                      // 签发失败后最多重试次数(默认 IssueMaxRetries)
+	issueRetryDelay   time.Duration                                            // 两次签发尝试之间的等待间隔
 
 	// —— 发布路径的注入点(deploy.go;不接则 Deploy 报 ErrPublisherUnconfigured)——
 	pub Publisher // 目标机上的上传与执行能力(target.Service)
@@ -118,6 +125,8 @@ func New(db *sql.DB, seal Seal, opts ...Option) Service {
 		propagateTimeout:  2 * time.Minute,
 		propagateInterval: 5 * time.Second,
 		directory:         func(ca CA) string { return ca.DirectoryURL },
+		issueRetries:      IssueMaxRetries,
+		issueRetryDelay:   defaultIssueRetryDelay,
 	}
 	for _, o := range opts {
 		o(s)

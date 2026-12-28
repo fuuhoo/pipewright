@@ -431,6 +431,46 @@ func scanTarget(sc rowScanner) (*DeployTarget, error) {
 	}, nil
 }
 
+// —— 证书全局配置(cert_settings 单例)———————————————————————————————
+
+// getSettings 读取证书全局配置。行缺失(迁移未跑或手工删掉)时回默认 09:00,
+// 不让一次配置读取失败把整个页面和后台调度拖死。
+func (s *Store) getSettings(ctx context.Context) (*Settings, error) {
+	var ct, updated string
+	err := s.db.QueryRowContext(ctx, `SELECT check_time, updated_at FROM cert_settings WHERE id = 1`).Scan(&ct, &updated)
+	if errors.Is(err, sql.ErrNoRows) {
+		return &Settings{CheckTime: DefaultCheckTime}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("cert: get settings: %w", err)
+	}
+	if norm, nerr := NormalizeCheckTime(ct); nerr == nil {
+		ct = norm
+	} else {
+		ct = DefaultCheckTime
+	}
+	return &Settings{CheckTime: ct, UpdatedAt: parseTS(updated)}, nil
+}
+
+// putSettings 写证书全局配置:先 UPDATE 单例行,不存在再 INSERT(两方言通用)。
+func (s *Store) putSettings(ctx context.Context, st *Settings) error {
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE cert_settings SET check_time=?, updated_at=? WHERE id = 1`,
+		st.CheckTime, ts(st.UpdatedAt))
+	if err != nil {
+		return fmt.Errorf("cert: update settings: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
+	}
+	if _, err := s.db.ExecContext(ctx,
+		`INSERT INTO cert_settings (id, check_time, updated_at) VALUES (1, ?, ?)`,
+		st.CheckTime, ts(st.UpdatedAt)); err != nil {
+		return fmt.Errorf("cert: insert settings: %w", err)
+	}
+	return nil
+}
+
 // —— 列值归一小工具 ——————————————————————————————————————————
 
 // placeholders 生成 n 个 ',' 分隔的 ? 占位符(两方言都用 ? 传参)。

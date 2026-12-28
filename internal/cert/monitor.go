@@ -14,6 +14,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -204,19 +206,27 @@ type checkRunner interface {
 	CheckOnce(ctx context.Context, notifier Notifier) (*CheckReport, error)
 }
 
-// DefaultMonitorInterval 是到期扫描的默认节奏:一天一次。
-//
-// 为什么够用:续期窗口与提醒节流都按「天」计(窗口 30 天、节流 7 天),一天一扫就意味着
-// 一张证书在整个窗口里最多被判定 30 次、被提醒 4 次,而一次续期失败也有几十天重试余地 ——
-// 再密只是把 checked_at 刷得更勤,并不会让证书早一天续上。
-// 需要更勤可用 PIPEWRIGHT_CERT_MONITOR_INTERVAL(整数秒)覆盖。
+// DefaultMonitorInterval 是旧版固定间隔模式的默认节奏(一天一次),也是
+// PIPEWRIGHT_CERT_MONITOR_INTERVAL 未设置时的兼容回退。默认调度改为「每天按
+// cert_settings.check_time(默认 09:00)触发」,见 NewMonitor。
 const DefaultMonitorInterval = 24 * time.Hour
 
-// Monitor 是证书到期监控的后台周期器(ticker + ctx 取消 + Stop 幂等 + 单轮 panic 兜住)。
-// 形态对齐 internal/previewenv.Sweeper:启动后先等一会儿再扫,避开启动高峰与端口还没就绪的时候。
+// settingsSource 是 Monitor 读取每日检查时间所需的最小能力(cert.Service 满足)。
+type settingsSource interface {
+	GetSettings(ctx context.Context) (*Settings, error)
+}
+
+// Monitor 是证书到期监控的后台调度器(ctx 取消 + Stop 幂等 + 单轮 panic 兜住)。
+// 默认模式每天在配置的时间(默认 09:00,服务器本地时区)扫一轮;轮询设置变化后自动生效。
 type Monitor struct {
 	runner   checkRunner
 	notifier Notifier
+	settings settingsSource
+	daily    bool
+	now      func() time.Time
+	loc      *time.Location
+	poll     time.Duration
+
 	interval time.Duration
 	first    time.Duration
 
@@ -224,9 +234,24 @@ type Monitor struct {
 	wg   sync.WaitGroup
 }
 
-// NewMonitor 构造到期监控器。interval<=0 用 DefaultMonitorInterval。
-// notifier 传 nil 也可以:监控照跑(续期与自动铺发仍会发生),只是不发消息。
-func NewMonitor(svc Service, notifier Notifier, interval time.Duration) *Monitor {
+// NewMonitor 构造每日定时监控器:每天在 cert_settings.check_time(默认 09:00)扫描一次。
+// 运行中修改设置无需重启,Monitor 会轮询设置并按新时间重新排期。
+func NewMonitor(svc Service, notifier Notifier) *Monitor {
+	return &Monitor{
+		runner:   svc,
+		notifier: notifier,
+		settings: svc,
+		daily:    true,
+		now:      time.Now,
+		loc:      time.Local,
+		poll:     30 * time.Second,
+		stop:     make(chan struct{}),
+	}
+}
+
+// NewIntervalMonitor 构造固定间隔监控器(兼容 PIPEWRIGHT_CERT_MONITOR_INTERVAL 显式配置)。
+// interval<=0 用 DefaultMonitorInterval。
+func NewIntervalMonitor(svc Service, notifier Notifier, interval time.Duration) *Monitor {
 	if interval <= 0 {
 		interval = DefaultMonitorInterval
 	}
@@ -239,34 +264,131 @@ func NewMonitor(svc Service, notifier Notifier, interval time.Duration) *Monitor
 	}
 }
 
-// Start 启动后台扫描 goroutine;未 Start 不起任务。
+// Start 启动后台调度 goroutine;未 Start 不起任务。
 func (m *Monitor) Start(ctx context.Context) {
 	m.wg.Add(1)
 	go func() {
 		defer m.wg.Done()
-		first := time.NewTimer(m.first)
-		defer first.Stop()
+		if m.daily {
+			m.runDaily(ctx)
+			return
+		}
+		m.runInterval(ctx)
+	}()
+}
+
+// runInterval 是固定间隔模式:启动后先等 first 再扫,之后每 interval 扫一次。
+func (m *Monitor) runInterval(ctx context.Context) {
+	first := time.NewTimer(m.first)
+	defer first.Stop()
+	select {
+	case <-m.stop:
+		return
+	case <-ctx.Done():
+		return
+	case <-first.C:
+		m.runOnce(ctx)
+	}
+	ticker := time.NewTicker(m.interval)
+	defer ticker.Stop()
+	for {
 		select {
 		case <-m.stop:
 			return
 		case <-ctx.Done():
 			return
-		case <-first.C:
+		case <-ticker.C:
 			m.runOnce(ctx)
 		}
-		ticker := time.NewTicker(m.interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-m.stop:
-				return
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				m.runOnce(ctx)
+	}
+}
+
+// runDaily 是每日定时模式:算出下一个 check_time 时刻等待,到点跑一轮后顺延到次日。
+// 每 poll 醒来一次以感知设置变化,避免改了时间还要重启进程。
+func (m *Monitor) runDaily(ctx context.Context) {
+	nowFn := m.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	loc := m.loc
+	if loc == nil {
+		loc = time.Local
+	}
+	poll := m.poll
+	if poll <= 0 {
+		poll = 30 * time.Second
+	}
+	scheduled := ""
+	var nextAt time.Time
+	for {
+		ct := scheduled
+		if m.settings != nil {
+			st, err := m.settings.GetSettings(ctx)
+			if err == nil && st != nil && st.CheckTime != "" {
+				ct = st.CheckTime
+			} else if err != nil && scheduled == "" && ctx.Err() == nil {
+				log.Printf("[cert] 读取每日检查时间失败,先按默认 %s 调度:%v", DefaultCheckTime, err)
 			}
 		}
-	}()
+		if ct == "" {
+			ct = DefaultCheckTime
+		}
+		if norm, err := NormalizeCheckTime(ct); err == nil {
+			ct = norm
+		} else {
+			ct = DefaultCheckTime
+		}
+		if scheduled != ct || nextAt.IsZero() {
+			scheduled = ct
+			nextAt = nextDailyCheck(nowFn(), scheduled, loc)
+		}
+		now := nowFn()
+		if !now.Before(nextAt) {
+			m.runOnce(ctx)
+			nextAt = nextDailyCheck(nowFn(), scheduled, loc)
+			now = nowFn()
+		}
+		wait := nextAt.Sub(now)
+		sleep := wait
+		if sleep > poll {
+			sleep = poll
+		}
+		if sleep < 0 {
+			sleep = 0
+		}
+		timer := time.NewTimer(sleep)
+		select {
+		case <-m.stop:
+			timer.Stop()
+			return
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-timer.C:
+		}
+	}
+}
+
+// nextDailyCheck 返回严格晚于 now 的下一个 checkTime(HH:MM)时刻(按 loc 时区)。
+// 非法时间回退到 DefaultCheckTime,保证调度循环不会因为脏配置停摆。
+func nextDailyCheck(now time.Time, checkTime string, loc *time.Location) time.Time {
+	if loc == nil {
+		loc = time.Local
+	}
+	h, m := 9, 0
+	norm, err := NormalizeCheckTime(checkTime)
+	if err != nil {
+		norm = DefaultCheckTime
+	}
+	parts := strings.SplitN(norm, ":", 2)
+	h, _ = strconv.Atoi(parts[0])
+	m, _ = strconv.Atoi(parts[1])
+	localNow := now.In(loc)
+	target := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), h, m, 0, 0, loc)
+	if target.After(localNow) {
+		return target
+	}
+	return time.Date(localNow.Year(), localNow.Month(), localNow.Day()+1, h, m, 0, 0, loc)
 }
 
 // runOnce 跑一轮扫描;recover 包裹:任何 panic 只记日志,绝不杀死循环

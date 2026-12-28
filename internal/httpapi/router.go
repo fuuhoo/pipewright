@@ -1088,6 +1088,8 @@ func New(webFS fs.FS, authn auth.Authenticator, opts ...Option) http.Handler {
 		ar.Post("/certs/accounts", makeRegisterCertAccountHandler(cs, aud, authn))
 		ar.Post("/certs/import", makeImportCertHandler(cs, aud, authn))
 		ar.Post("/certs/check", makeCheckCertsHandler(cs, aud, authn))
+		ar.Get("/certs/settings", makeGetCertSettingsHandler(cs))
+		ar.Put("/certs/settings", makeSetCertSettingsHandler(cs, aud, authn))
 		ar.Get("/certs/{id}", makeGetCertHandler(cs))
 		ar.Delete("/certs/{id}", makeDeleteCertHandler(cs, aud, authn))
 		ar.Post("/certs/{id}/replace", makeReplaceCertHandler(cs, aud, authn))

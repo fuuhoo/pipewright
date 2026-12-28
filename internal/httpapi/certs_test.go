@@ -1094,6 +1094,43 @@ func TestCertRenewWindow(t *testing.T) {
 	}
 }
 
+// TestCertSettings_DailyCheckTime 验每日自动检查时间:默认 09:00、读写归一、
+// viewer 只读可看不可改、改后留审计。
+func TestCertSettings_DailyCheckTime(t *testing.T) {
+	env := setupCertsAPI(t, true)
+
+	code, body := certCall(t, env.admin, env.adminCS, http.MethodGet, env.srv.URL+"/api/certs/settings", "")
+	if code != http.StatusOK || decodeJSONBody(t, body)["checkTime"] != "09:00" {
+		t.Fatalf("默认每日检查时间 = %d %s, want 200 09:00", code, body)
+	}
+	if code, body = certCall(t, env.viewer, env.viewerCS, http.MethodGet, env.srv.URL+"/api/certs/settings", ""); code != http.StatusOK {
+		t.Fatalf("viewer 读检查时间 = %d %s, want 200", code, body)
+	}
+	code, body = certCall(t, env.viewer, env.viewerCS, http.MethodPut, env.srv.URL+"/api/certs/settings", `{"checkTime":"10:00"}`)
+	if code != http.StatusForbidden || decodeCode(t, decodeJSONBody(t, body)) != "role_denied" {
+		t.Errorf("viewer 改检查时间 = %d %s, want 403 role_denied", code, body)
+	}
+
+	// 7:30 这种不补零的写法归一成 07:30,页面直接回填。
+	code, body = certCall(t, env.admin, env.adminCS, http.MethodPut, env.srv.URL+"/api/certs/settings", `{"checkTime":"7:30"}`)
+	if code != http.StatusOK || decodeJSONBody(t, body)["checkTime"] != "07:30" {
+		t.Fatalf("改检查时间 = %d %s, want 200 07:30", code, body)
+	}
+	code, body = certCall(t, env.admin, env.adminCS, http.MethodGet, env.srv.URL+"/api/certs/settings", "")
+	if code != http.StatusOK || decodeJSONBody(t, body)["checkTime"] != "07:30" {
+		t.Fatalf("回读检查时间 = %d %s, want 200 07:30", code, body)
+	}
+	if n, detail := auditRow(t, env.db, audit.ActionCertSettingsUpdate); n != 1 || !strings.Contains(detail, "07:30") {
+		t.Errorf("cert_settings_update 审计 = %d %q, want 1 条且含新时间", n, detail)
+	}
+	for _, bad := range []string{`{"checkTime":""}`, `{"checkTime":"24:00"}`, `{"checkTime":"9:60"}`, `{"checkTime":"abc"}`} {
+		code, body = certCall(t, env.admin, env.adminCS, http.MethodPut, env.srv.URL+"/api/certs/settings", bad)
+		if code != http.StatusBadRequest || decodeCode(t, decodeJSONBody(t, body)) != "invalid_cert" {
+			t.Errorf("非法检查时间 %s = %d %s, want 400 invalid_cert", bad, code, body)
+		}
+	}
+}
+
 // TestCertTargets_CascadeOnDelete 验删证书把落点配置一并带走(领域层级联,HTTP 层要能观测到)。
 func TestCertTargets_CascadeOnDelete(t *testing.T) {
 	env := setupCertsAPI(t, true)

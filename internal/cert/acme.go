@@ -22,6 +22,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -32,6 +33,13 @@ import (
 
 // DNS-01 校验题的记录名前缀(RFC 8555 固定写法)。
 const dns01Prefix = "_acme-challenge."
+
+// IssueMaxRetries 是单次签发失败后最多自动重试的次数(不含首次尝试)。
+// CA 抖动、DNS 写入瞬时失败、订单校验超时都值得再试;配置类错误不重试(见 retryableIssueError)。
+const IssueMaxRetries = 5
+
+// defaultIssueRetryDelay 是两次签发尝试之间的等待间隔;测试里可注入 0 免去等待。
+const defaultIssueRetryDelay = 2 * time.Second
 
 // userAgent 发给 CA 的身份标识:ACME 服务器普遍按 UA 做限流与排查,匿名请求不好沟通。
 const userAgent = "pipewright-cert/1.0"
@@ -239,7 +247,7 @@ func (s *service) Issue(ctx context.Context, id string) (*Certificate, error) {
 	if r.Source != SourceACME {
 		return nil, ErrNotACME
 	}
-	res, err := s.issueOnce(ctx, r)
+	res, err := s.issueWithRetry(ctx, r)
 	if err != nil {
 		s.markIssueFailure(ctx, r, err)
 		return nil, err
@@ -270,6 +278,67 @@ func (s *service) Issue(ctx context.Context, id string) (*Certificate, error) {
 	}
 	out := r.Certificate
 	return &out, nil
+}
+
+// issueWithRetry 在签发失败时自动重试,最多 s.issueRetries 次(默认 IssueMaxRetries)。
+// 只重试可恢复错误(ACME 下单/校验/出证/账户注册失败);配置类错误立刻返回,不浪费 CA 配额。
+func (s *service) issueWithRetry(ctx context.Context, r *certRow) (*issueResult, error) {
+	retries := s.issueRetries
+	if retries < 0 {
+		retries = 0
+	}
+	var lastErr error
+	for attempt := 0; attempt <= retries; attempt++ {
+		if attempt > 0 {
+			if err := s.waitIssueRetry(ctx); err != nil {
+				return nil, lastErr
+			}
+			log.Printf("[cert] 证书 %s 签发失败,开始第 %d/%d 次重试:%s", r.Domain, attempt, retries, humanErr(lastErr))
+		}
+		res, err := s.issueOnce(ctx, r)
+		if err == nil {
+			if attempt > 0 {
+				log.Printf("[cert] 证书 %s 第 %d 次重试签发成功", r.Domain, attempt)
+			}
+			return res, nil
+		}
+		lastErr = err
+		if !retryableIssueError(err) || ctx.Err() != nil {
+			return nil, err
+		}
+	}
+	if lastErr == nil {
+		return nil, ErrIssueFailed
+	}
+	if retries == 0 {
+		return nil, lastErr
+	}
+	return nil, fmt.Errorf("%w(已重试 %d 次仍失败)", lastErr, retries)
+}
+
+// waitIssueRetry 在两次签发尝试之间等待;上下文取消时立刻返回错误,不再多打一次 CA。
+func (s *service) waitIssueRetry(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	delay := s.issueRetryDelay
+	if delay <= 0 {
+		return nil
+	}
+	t := time.NewTimer(delay)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
+
+// retryableIssueError 判断一次签发失败是否值得重试。
+// 只重试 CA/DNS 侧的瞬时失败;缺能力、缺配置、域名不匹配等重试也不会变好。
+func retryableIssueError(err error) bool {
+	return errors.Is(err, ErrIssueFailed) || errors.Is(err, ErrRegisterFailed)
 }
 
 // markIssueFailure 把失败原因回写进记录。

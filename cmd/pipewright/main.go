@@ -700,14 +700,30 @@ func main() {
 	// 续期、按落点配置自动铺发,并通过通知事件说出去(cert_expiring / cert_renewed /
 	// cert_renew_failed,7 天节流,见 internal/cert/monitor.go)。
 	// 后台**只续不首签**:登记了但还没签出正文的证书一律不动,首次签发必须是用户明确点的。
-	// 间隔 env PIPEWRIGHT_CERT_MONITOR_INTERVAL(整数秒)覆盖,默认一天一次;置 0 关闭定时
+	// 默认每天按页面设置的检查时间(默认 09:00,服务器本地时间)扫一轮;env
+	// PIPEWRIGHT_CERT_MONITOR_INTERVAL(整数秒)可改回固定间隔模式,置 0 关闭定时
 	// (页面「立即检查」与每张证书自己的「签发」按钮都仍可手动触发)。
-	certMonitorInterval := envDurationSeconds("PIPEWRIGHT_CERT_MONITOR_INTERVAL", cert.DefaultMonitorInterval)
-	certMonitor := cert.NewMonitor(certSvc, httpapi.NewCertNotifier(notifySvc), certMonitorInterval)
-	if certMonitorInterval > 0 {
+	var certMonitor *cert.Monitor
+	certMonitorDisabled := false
+	if raw := strings.TrimSpace(os.Getenv("PIPEWRIGHT_CERT_MONITOR_INTERVAL")); raw != "" {
+		if n, err := strconv.Atoi(raw); err != nil {
+			log.Printf("[config] PIPEWRIGHT_CERT_MONITOR_INTERVAL=%q 非法(应为整数秒),用默认每日定时", raw)
+		} else if n <= 0 {
+			certMonitorDisabled = true
+		} else {
+			certMonitorInterval := time.Duration(n) * time.Second
+			certMonitor = cert.NewIntervalMonitor(certSvc, httpapi.NewCertNotifier(notifySvc), certMonitorInterval)
+			log.Printf("[cert] 到期监控已启动(按 env 固定间隔每 %s 一扫;续期窗口 %s,提醒节流 %s)",
+				certMonitorInterval, cert.IssuanceWindow, cert.ReminderInterval)
+		}
+	}
+	if certMonitor == nil && !certMonitorDisabled {
+		certMonitor = cert.NewMonitor(certSvc, httpapi.NewCertNotifier(notifySvc))
 		certMonitor.Start(context.Background())
-		log.Printf("[cert] 到期监控已启动(每 %s 一扫;续期窗口 %s,提醒节流 %s)",
-			certMonitorInterval, cert.IssuanceWindow, cert.ReminderInterval)
+		log.Printf("[cert] 到期监控已启动(每天按设置时间巡检,默认 %s;续期窗口 %s,提醒节流 %s)",
+			cert.DefaultCheckTime, cert.IssuanceWindow, cert.ReminderInterval)
+	} else if certMonitor != nil {
+		certMonitor.Start(context.Background())
 	} else {
 		log.Printf("[cert] 到期监控已按 PIPEWRIGHT_CERT_MONITOR_INTERVAL=0 关闭(仍可手动签发/发布/立即检查)")
 	}
@@ -926,7 +942,9 @@ func main() {
 	cronScheduler.Stop()
 	retentionSweeper.Stop()
 	previewSweeper.Stop()
-	certMonitor.Stop()
+	if certMonitor != nil {
+		certMonitor.Stop()
+	}
 	pool.Stop(shutdownCtx)
 	log.Printf("[run] worker pool stopped")
 }

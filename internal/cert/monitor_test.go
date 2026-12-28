@@ -557,11 +557,15 @@ func TestMonitorStopsOnContextCancel(t *testing.T) {
 	}
 }
 
-func TestNewMonitorDefaults(t *testing.T) {
+func TestMonitorConstructors(t *testing.T) {
 	st := storetest.Open(t)
 	svc := New(st.DB, fakeSeal{})
+	daily := NewMonitor(svc, nil)
+	if !daily.daily || daily.settings == nil {
+		t.Error("默认构造应为每日定时模式,并接上设置读取")
+	}
 	for _, interval := range []time.Duration{0, -time.Minute} {
-		m := NewMonitor(svc, nil, interval)
+		m := NewIntervalMonitor(svc, nil, interval)
 		if m.interval != DefaultMonitorInterval {
 			t.Errorf("interval=%s 时应回落到默认节奏,实得 %s", interval, m.interval)
 		}
@@ -569,7 +573,112 @@ func TestNewMonitorDefaults(t *testing.T) {
 			t.Errorf("首轮延时 = %s,期望 1 分钟(避开启动高峰)", m.first)
 		}
 	}
-	if got := NewMonitor(svc, nil, 3*time.Hour); got.interval != 3*time.Hour {
+	if got := NewIntervalMonitor(svc, nil, 3*time.Hour); got.interval != 3*time.Hour {
 		t.Errorf("显式节奏被改写了: %s", got.interval)
 	}
+}
+
+func TestNextDailyCheck(t *testing.T) {
+	loc := time.FixedZone("CST", 8*3600)
+	cases := []struct {
+		name string
+		now  time.Time
+		ct   string
+		want time.Time
+	}{
+		{
+			name: "当天还没到点 → 今天",
+			now:  time.Date(2026, 12, 28, 8, 59, 0, 0, loc),
+			ct:   "09:00",
+			want: time.Date(2026, 12, 28, 9, 0, 0, 0, loc),
+		},
+		{
+			name: "刚好到点 → 严格顺延到明天",
+			now:  time.Date(2026, 12, 28, 9, 0, 0, 0, loc),
+			ct:   "09:00",
+			want: time.Date(2026, 12, 29, 9, 0, 0, 0, loc),
+		},
+		{
+			name: "已过点 → 明天",
+			now:  time.Date(2026, 12, 28, 9, 0, 1, 0, loc),
+			ct:   "09:00",
+			want: time.Date(2026, 12, 29, 9, 0, 0, 0, loc),
+		},
+		{
+			name: "跨年/跨月",
+			now:  time.Date(2026, 12, 31, 23, 50, 0, 0, loc),
+			ct:   "07:30",
+			want: time.Date(2027, 1, 1, 7, 30, 0, 0, loc),
+		},
+		{
+			name: "输入不补零也接受",
+			now:  time.Date(2026, 12, 28, 7, 0, 0, 0, loc),
+			ct:   "7:30",
+			want: time.Date(2026, 12, 28, 7, 30, 0, 0, loc),
+		},
+		{
+			name: "脏配置回落默认 09:00",
+			now:  time.Date(2026, 12, 28, 8, 0, 0, 0, loc),
+			ct:   "25:99",
+			want: time.Date(2026, 12, 28, 9, 0, 0, 0, loc),
+		},
+	}
+	for _, c := range cases {
+		got := nextDailyCheck(c.now, c.ct, loc)
+		if !got.Equal(c.want) {
+			t.Errorf("%s: got %s, want %s", c.name, got.Format(time.RFC3339), c.want.Format(time.RFC3339))
+		}
+	}
+}
+
+type fakeSettingsSource struct {
+	mu sync.Mutex
+	ct string
+}
+
+func (f *fakeSettingsSource) GetSettings(context.Context) (*Settings, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return &Settings{CheckTime: f.ct}, nil
+}
+
+func (f *fakeSettingsSource) set(ct string) {
+	f.mu.Lock()
+	f.ct = ct
+	f.mu.Unlock()
+}
+
+func TestDailyMonitorRunsAtCheckTimeAndPicksUpSettingChange(t *testing.T) {
+	r := &stubRunner{}
+	fs := &fakeSettingsSource{ct: "09:00"}
+	clk := &clock{at: time.Date(2026, 12, 28, 8, 59, 50, 0, time.UTC)}
+	m := &Monitor{
+		runner:   r,
+		settings: fs,
+		daily:    true,
+		now:      clk.now,
+		loc:      time.UTC,
+		poll:     2 * time.Millisecond,
+		stop:     make(chan struct{}),
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m.Start(ctx)
+	defer m.Stop()
+
+	time.Sleep(20 * time.Millisecond)
+	if got := r.count(); got != 0 {
+		t.Errorf("还没到 09:00 就跑了 %d 轮", got)
+	}
+	clk.set(time.Date(2026, 12, 28, 9, 0, 1, 0, time.UTC))
+	waitFor(t, 2*time.Second, func() bool { return r.count() >= 1 }, "到点 09:00 后没有触发检查")
+
+	// 运行中把每日检查时间改到 10:30:不用重启,到 10:30 就应该再跑一轮。
+	fs.set("10:30")
+	time.Sleep(20 * time.Millisecond)
+	if got := r.count(); got != 1 {
+		t.Errorf("改时间后没到点就多跑了:%d", got)
+	}
+	clk.set(time.Date(2026, 12, 28, 10, 30, 1, 0, time.UTC))
+	waitFor(t, 2*time.Second, func() bool { return r.count() >= 2 }, "改成 10:30 后没有按新时间触发")
 }
