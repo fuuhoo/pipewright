@@ -19,6 +19,7 @@
  *   POST   /api/certs/{id}/renew-window→ Cert                     (改「到期前 N 天开始续」,0 = 回到默认)
  *   GET    /api/certs/{id}/bundle      → CertBundle               (私钥的唯一出口,cert.manage)
  *   GET    /api/certs/{id}/targets     → { items: CertTarget[] }
+ *   GET    /api/certs/{id}/events      → { items: CertEvent[] }      (证书操作流水)
  *   POST   /api/certs/{id}/targets     → CertTarget(201)          (还要那台主机的操作权)
  *   PUT    /api/certs/{id}/targets/{t} → CertTarget
  *   DELETE /api/certs/{id}/targets/{t} → 204
@@ -81,6 +82,24 @@ export interface CertTarget {
   deployedAt: string
   createdAt: string
   updatedAt: string
+}
+
+/** 证书操作流水的一行:这张证书被检查/签发/替换/发布过。 */
+export interface CertEvent {
+  id: string
+  certId: string
+  /** check | issue | replace | deploy */
+  kind: string
+  /** auto(后台巡检/自动铺发) | manual(页面手动) */
+  source: string
+  /** 这次动作是否一切正常(false = 失败或需要人工处理)。 */
+  ok: boolean
+  /** 一句话结论(后端给的中文说明)。 */
+  summary: string
+  /** 补充说明:原因、铺发结果。 */
+  detail: string
+  notAfter: string
+  createdAt: string
 }
 
 export interface AcmeAccount {
@@ -251,6 +270,13 @@ export async function getCertBundle(id: string): Promise<CertBundle> {
 
 export async function listCertTargets(certId: string): Promise<CertTarget[]> {
   const res = await http.get<{ items: CertTarget[] }>(`/api/certs/${encodeURIComponent(certId)}/targets`)
+  return res.items ?? []
+}
+
+export async function listCertEvents(certId: string, limit = 50): Promise<CertEvent[]> {
+  const res = await http.get<{ items: CertEvent[] }>(
+    `/api/certs/${encodeURIComponent(certId)}/events?limit=${limit}`,
+  )
   return res.items ?? []
 }
 

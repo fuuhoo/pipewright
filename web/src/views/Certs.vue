@@ -43,6 +43,7 @@ import {
   listAcmeAccounts,
   listCerts,
   listCas,
+  listCertEvents,
   listCertTargets,
   registerAcmeAccount,
   replaceCert,
@@ -54,6 +55,7 @@ import {
   type AcmeAccount,
   type CaOption,
   type Cert,
+  type CertEvent,
   type CertSource,
   type CertStatus,
   type CertTarget,
@@ -532,6 +534,7 @@ async function submitPem(): Promise<void> {
 // ─── 详情弹窗(正文 + 落点)────────────────────────────────────────────────────
 const detail = ref<Cert | null>(null)
 const detailTargets = ref<CertTarget[]>([])
+const detailEvents = ref<CertEvent[]>([])
 const detailExpiryText = computed(() => {
   const c = detail.value
   if (!c || !c.notAfter) return fmtDateTime('')
@@ -544,6 +547,7 @@ const showPem = ref(false)
 async function openDetail(c: Cert): Promise<void> {
   detail.value = c
   detailTargets.value = []
+  detailEvents.value = []
   detailError.value = ''
   showPem.value = false
   renewDaysText.value = c.renewBeforeDays > 0 ? String(c.renewBeforeDays) : ''
@@ -551,15 +555,34 @@ async function openDetail(c: Cert): Promise<void> {
   modal.value = 'detail'
   detailBusy.value = true
   try {
-    const [full, targets] = await Promise.all([getCert(c.id), listCertTargets(c.id)])
+    const [full, targets, events] = await Promise.all([
+      getCert(c.id),
+      listCertTargets(c.id),
+      listCertEvents(c.id),
+    ])
     detail.value = full
     detailTargets.value = targets
+    detailEvents.value = events
     renewDaysText.value = full.renewBeforeDays > 0 ? String(full.renewBeforeDays) : ''
   } catch (err) {
     detailError.value = errText(err, t('certs.errLoadDetail'))
   } finally {
     detailBusy.value = false
   }
+}
+
+/** 流水的类型标签:检查 / 签发续期 / 替换正文 / 发布。 */
+function eventKindLabel(kind: string): string {
+  if (kind === 'check') return t('certs.eventKindCheck')
+  if (kind === 'issue') return t('certs.eventKindIssue')
+  if (kind === 'replace') return t('certs.eventKindReplace')
+  if (kind === 'deploy') return t('certs.eventKindDeploy')
+  return kind
+}
+
+/** 流水来源:后台自动 / 页面手动。 */
+function eventSourceLabel(source: string): string {
+  return source === 'auto' ? t('certs.eventSourceAuto') : t('certs.eventSourceManual')
 }
 
 // 「到期前 N 天开始自动续期」:详情里单独一格,和列表那个总开关各管各的。
@@ -1623,6 +1646,36 @@ const hasAccountForCa = computed(() => {
             </div>
           </form>
         </div>
+
+          <div class="events-head">
+            <div class="targets-head-text">
+              <h4 class="sub-title">{{ t('certs.eventsTitle') }}</h4>
+              <p class="sub-desc">{{ t('certs.eventsDesc') }}</p>
+            </div>
+          </div>
+
+          <div v-if="detailEvents.length === 0" class="events-empty">
+            {{ t('certs.eventsEmpty') }}
+          </div>
+          <ul v-else class="events-list">
+            <li
+              v-for="e in detailEvents"
+              :key="e.id"
+              class="event-item"
+              :class="e.ok ? 'event--ok' : 'event--bad'"
+            >
+              <span class="event-dot" aria-hidden="true" />
+              <div class="event-main">
+                <div class="event-head">
+                  <span class="event-kind">{{ eventKindLabel(e.kind) }}</span>
+                  <span class="event-source">{{ eventSourceLabel(e.source) }}</span>
+                  <span class="event-time mono">{{ fmtDateTime(e.createdAt) }}</span>
+                </div>
+                <p class="event-summary">{{ e.summary }}</p>
+                <p v-if="e.detail" class="event-detail">{{ e.detail }}</p>
+              </div>
+            </li>
+          </ul>
 
         <div class="detail-footer">
           <button v-if="canManage && detail.hasKey" class="btn-secondary btn-sm" type="button" :disabled="bundleBusy" @click="downloadBundle">
@@ -2719,6 +2772,95 @@ const hasAccountForCa = computed(() => {
   border-radius: var(--rounded);
   text-align: center;
 }
+/* —— 证书操作流水(检查/签发/替换/发布)—— */
+.events-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+}
+.events-empty {
+  font-size: 0.78rem;
+  color: var(--color-faint);
+  padding: 14px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--rounded);
+  text-align: center;
+}
+.events-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 280px;
+  overflow-y: auto;
+}
+.event-item {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 9px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--rounded);
+  background: var(--color-surface);
+}
+.event-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: var(--color-green);
+}
+.event--bad .event-dot {
+  background: var(--color-amber);
+}
+.event-main {
+  min-width: 0;
+  flex: 1;
+}
+.event-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.event-kind {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--color-text);
+}
+.event-source {
+  font-size: 0.72rem;
+  color: var(--color-faint);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  padding: 0 7px;
+}
+.event-time {
+  margin-left: auto;
+  font-size: 0.72rem;
+  color: var(--color-faint);
+}
+.event-summary {
+  margin: 4px 0 0;
+  font-size: 0.79rem;
+  color: var(--color-text);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.event-detail {
+  margin: 3px 0 0;
+  font-size: 0.75rem;
+  color: var(--color-faint);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .targets {
   width: 100%;
   border-collapse: collapse;
