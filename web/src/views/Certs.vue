@@ -20,6 +20,7 @@ import {
   CircleCheck,
   CircleX,
   Download,
+  History,
   Id,
   Pencil,
   Plus,
@@ -339,7 +340,7 @@ function reportBucketLabel(bucket: CheckBucket, n: number): string {
 }
 
 // ─── 弹窗壳 ────────────────────────────────────────────────────────────────────
-type ModalKind = '' | 'create' | 'import' | 'replace' | 'detail' | 'accounts'
+type ModalKind = '' | 'create' | 'import' | 'replace' | 'detail' | 'events' | 'accounts'
 const modal = ref<ModalKind>('')
 
 // 登记表单(source=acme:平台自签)
@@ -534,7 +535,6 @@ async function submitPem(): Promise<void> {
 // ─── 详情弹窗(正文 + 落点)────────────────────────────────────────────────────
 const detail = ref<Cert | null>(null)
 const detailTargets = ref<CertTarget[]>([])
-const detailEvents = ref<CertEvent[]>([])
 const detailExpiryText = computed(() => {
   const c = detail.value
   if (!c || !c.notAfter) return fmtDateTime('')
@@ -555,20 +555,44 @@ async function openDetail(c: Cert): Promise<void> {
   modal.value = 'detail'
   detailBusy.value = true
   try {
-    const [full, targets, events] = await Promise.all([
-      getCert(c.id),
-      listCertTargets(c.id),
-      listCertEvents(c.id),
-    ])
+    const [full, targets] = await Promise.all([getCert(c.id), listCertTargets(c.id)])
     detail.value = full
     detailTargets.value = targets
-    detailEvents.value = events
     renewDaysText.value = full.renewBeforeDays > 0 ? String(full.renewBeforeDays) : ''
   } catch (err) {
     detailError.value = errText(err, t('certs.errLoadDetail'))
   } finally {
     detailBusy.value = false
   }
+}
+
+// —— 记录弹窗(独立于详情,按需拉取)———————————————————————————
+// 为什么不在打开详情时就顺手拉:大多数时候用户只想看证书与落点,
+// 记录是一个「要查才查」的旁路,不该拖慢每次点开详情。
+const detailEvents = ref<CertEvent[]>([])
+const eventsBusy = ref(false)
+const eventsError = ref('')
+// 从详情点进来的:关掉记录弹窗回到详情,而不是把用户扔回列表。
+const eventsReturn = ref<'detail' | ''>('')
+
+async function openEvents(): Promise<void> {
+  if (!detail.value) return
+  eventsError.value = ''
+  eventsReturn.value = modal.value === 'detail' ? 'detail' : ''
+  modal.value = 'events'
+  eventsBusy.value = true
+  try {
+    detailEvents.value = await listCertEvents(detail.value.id)
+  } catch (err) {
+    eventsError.value = errText(err, t('certs.errLoadEvents'))
+  } finally {
+    eventsBusy.value = false
+  }
+}
+
+function closeEvents(): void {
+  modal.value = eventsReturn.value
+  eventsReturn.value = ''
 }
 
 /** 流水的类型标签:检查 / 签发续期 / 替换正文 / 发布。 */
@@ -1647,14 +1671,53 @@ const hasAccountForCa = computed(() => {
           </form>
         </div>
 
-          <div class="events-head">
-            <div class="targets-head-text">
-              <h4 class="sub-title">{{ t('certs.eventsTitle') }}</h4>
-              <p class="sub-desc">{{ t('certs.eventsDesc') }}</p>
-            </div>
-          </div>
+        <div class="detail-footer">
+          <button class="btn-secondary btn-sm" type="button" @click="openEvents">
+            <NIcon :size="13"><History /></NIcon>
+            {{ t('certs.eventsButton') }}
+          </button>
+          <button v-if="canManage && detail.hasKey" class="btn-secondary btn-sm" type="button" :disabled="bundleBusy" @click="downloadBundle">
+            <NIcon :size="13"><Download /></NIcon>
+            {{ bundleBusy ? t('certs.working') : t('certs.btnBundle') }}
+          </button>
+          <span class="bundle-hint">{{ t('certs.bundleHint') }}</span>
+          <button v-if="canManage" class="btn-primary btn-sm" type="button" @click="openReplace(detail)">
+            <NIcon :size="13"><Upload /></NIcon>
+            {{ t('certs.btnReplace') }}
+          </button>
+        </div>
+      </div>
+    </div>
+  </Teleport>
 
-          <div v-if="detailEvents.length === 0" class="events-empty">
+  <!-- 证书操作记录(独立弹窗:从详情点进来,关掉回到详情) -->
+  <Teleport to="body">
+    <div
+      v-if="modal === 'events' && detail"
+      class="modal-scrim"
+      role="dialog"
+      :aria-label="t('certs.eventsTitle')"
+      aria-modal="true"
+      @keydown.esc="closeEvents"
+      v-backdrop-close="() => closeEvents()"
+    >
+      <div class="modal modal--wide">
+        <div class="modal-head">
+          <div class="modal-icon" aria-hidden="true"><NIcon :size="18"><History /></NIcon></div>
+          <div>
+            <h3 class="modal-title">{{ t('certs.eventsTitle') }}</h3>
+            <p class="modal-sub">{{ t('certs.eventsSub', { domain: detail.domain }) }}</p>
+          </div>
+          <button class="modal-close" :aria-label="t('certs.closeDialog')" @click="closeEvents">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+
+        <div v-if="eventsError" class="banner banner--error modal-banner" role="alert">{{ eventsError }}</div>
+
+        <div class="detail-body">
+          <div v-if="eventsBusy" class="state-msg">{{ t('certs.loadingDetail') }}</div>
+          <div v-else-if="detailEvents.length === 0" class="events-empty">
             {{ t('certs.eventsEmpty') }}
           </div>
           <ul v-else class="events-list">
@@ -1676,17 +1739,6 @@ const hasAccountForCa = computed(() => {
               </div>
             </li>
           </ul>
-
-        <div class="detail-footer">
-          <button v-if="canManage && detail.hasKey" class="btn-secondary btn-sm" type="button" :disabled="bundleBusy" @click="downloadBundle">
-            <NIcon :size="13"><Download /></NIcon>
-            {{ bundleBusy ? t('certs.working') : t('certs.btnBundle') }}
-          </button>
-          <span class="bundle-hint">{{ t('certs.bundleHint') }}</span>
-          <button v-if="canManage" class="btn-primary btn-sm" type="button" @click="openReplace(detail)">
-            <NIcon :size="13"><Upload /></NIcon>
-            {{ t('certs.btnReplace') }}
-          </button>
         </div>
       </div>
     </div>
@@ -2779,7 +2831,6 @@ const hasAccountForCa = computed(() => {
   justify-content: space-between;
   gap: 8px 16px;
   flex-wrap: wrap;
-  margin-top: 18px;
 }
 .events-empty {
   font-size: 0.78rem;
@@ -2796,7 +2847,7 @@ const hasAccountForCa = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 280px;
+  max-height: 56vh;
   overflow-y: auto;
 }
 .event-item {
