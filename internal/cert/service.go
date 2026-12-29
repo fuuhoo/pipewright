@@ -81,6 +81,9 @@ type Service interface {
 	// 既不发通知也不写提醒时刻(页面上的「立即检查」用这条路)。见 monitor.go。
 	CheckOnce(ctx context.Context, notifier Notifier) (*CheckReport, error)
 
+	// Events 返回一张证书的操作流水(检查/签发/替换/发布),新到旧。见 events.go。
+	Events(ctx context.Context, certID string, limit int) ([]CertEventRecord, error)
+
 	// GetSettings 返回证书全局配置(每日自动检查时间等)。
 	GetSettings(ctx context.Context) (*Settings, error)
 	// SetSettings 更新证书全局配置(检查时间归一为 HH:MM,非法 → ErrBadCheckTime)。
@@ -199,11 +202,15 @@ func (s *service) Replace(ctx context.Context, id string, in ImportInput) (*Cert
 	in.Domain = firstNonEmpty(strings.TrimSpace(in.Domain), old.Domain)
 	c, keyPEM, err := Import(in, s.now())
 	if err != nil {
+		s.recordEvent(ctx, id, EventKindReplace, eventSource(ctx, EventSourceManual), false,
+			"替换证书正文失败", humanErr(err), old.NotAfter)
 		return nil, err
 	}
 	if c.Domain != old.Domain {
 		// 换到了别的域名:先确认那个域名没被别的证书占着,别撞唯一索引。
 		if _, err := s.store.getCertByDomain(ctx, c.Domain); err == nil {
+			s.recordEvent(ctx, id, EventKindReplace, eventSource(ctx, EventSourceManual), false,
+				"替换证书正文失败", "同名证书已存在", old.NotAfter)
 			return nil, ErrDomainExists
 		} else if !errors.Is(err, ErrNotFound) {
 			return nil, err
@@ -211,6 +218,8 @@ func (s *service) Replace(ctx context.Context, id string, in ImportInput) (*Cert
 	}
 	sealed, err := s.sealKey(keyPEM)
 	if err != nil {
+		s.recordEvent(ctx, id, EventKindReplace, eventSource(ctx, EventSourceManual), false,
+			"替换证书正文失败", humanErr(err), old.NotAfter)
 		return nil, err
 	}
 	// 来源随之改写:ACME 记录被手工正文替换后,平台再自动续期会把用户换的证书签掉 ——
@@ -221,10 +230,25 @@ func (s *service) Replace(ctx context.Context, id string, in ImportInput) (*Cert
 	r := &certRow{Certificate: *c, keySealed: sealed}
 	r.ID = old.ID
 	if err := s.store.updateCert(ctx, r); err != nil {
+		s.recordEvent(ctx, id, EventKindReplace, eventSource(ctx, EventSourceManual), false,
+			"替换证书正文失败", humanErr(err), old.NotAfter)
 		return nil, err
 	}
+	s.recordEvent(ctx, id, EventKindReplace, eventSource(ctx, EventSourceManual), true,
+		"已替换证书正文", replaceEventDetail(old, r), r.NotAfter)
 	out := r.Certificate
 	return &out, nil
+}
+
+// replaceEventDetail 说清「换了什么」:域名变了要点出来,到期时间前后各写一次。
+func replaceEventDetail(old *certRow, next *certRow) string {
+	parts := make([]string, 0, 2)
+	if old.Domain != next.Domain {
+		parts = append(parts, fmt.Sprintf("域名 %s → %s", old.Domain, next.Domain))
+	}
+	parts = append(parts, fmt.Sprintf("到期时间 %s → %s",
+		old.NotAfter.Format("2006-01-02"), next.NotAfter.Format("2006-01-02")))
+	return strings.Join(parts, ";")
 }
 
 // Create 登记一条待签记录:域名合法性、CA 枚举、DNS 提供商与主机引用都在这一步校严,

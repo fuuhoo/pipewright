@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -116,6 +117,28 @@ func toCertTargetDTO(t *cert.DeployTarget) certTargetDTO {
 		AutoDeploy: t.AutoDeploy, LastStatus: t.LastStatus, LastError: t.LastError,
 		DeployedAt: fmtCertTime(t.DeployedAt),
 		CreatedAt:  fmtCertTime(t.CreatedAt), UpdatedAt: fmtCertTime(t.UpdatedAt),
+	}
+}
+
+// certEventDTO 是证书操作流水的一行(检查/签发/替换/发布)。
+type certEventDTO struct {
+	ID        string `json:"id"`
+	CertID    string `json:"certId"`
+	Kind      string `json:"kind"`
+	Source    string `json:"source"`
+	OK        bool   `json:"ok"`
+	Summary   string `json:"summary"`
+	Detail    string `json:"detail"`
+	NotAfter  string `json:"notAfter"`
+	CreatedAt string `json:"createdAt"`
+}
+
+func toCertEventDTO(e *cert.CertEventRecord) certEventDTO {
+	return certEventDTO{
+		ID: e.ID, CertID: e.CertID, Kind: e.Kind, Source: e.Source, OK: e.OK,
+		Summary: e.Summary, Detail: e.Detail,
+		NotAfter:  fmtCertTime(e.NotAfter),
+		CreatedAt: fmtCertTime(e.CreatedAt),
 	}
 }
 
@@ -330,6 +353,37 @@ func makeGetCertHandler(svc cert.Service) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, toCertDTO(c, true))
+	}
+}
+
+// makeListCertEventsHandler 返回 GET /api/certs/{id}/events handler:一张证书的操作流水。
+//
+// 读要 cert.view:这张记录不含密钥材料,但里面有落点路径与失败原因,别给无关的人看。
+func makeListCertEventsHandler(svc cert.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if svc == nil {
+			writeCertUnconfigured(w)
+			return
+		}
+		if !requireCertPerm(w, r, permCertView) {
+			return
+		}
+		limit := 0
+		if v := strings.TrimSpace(r.URL.Query().Get("limit")); v != "" {
+			if n, err := strconv.Atoi(v); err == nil {
+				limit = n
+			}
+		}
+		events, err := svc.Events(r.Context(), chi.URLParam(r, "id"), limit)
+		if err != nil {
+			writeCertError(w, err)
+			return
+		}
+		out := make([]certEventDTO, 0, len(events))
+		for i := range events {
+			out = append(out, toCertEventDTO(&events[i]))
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": out})
 	}
 }
 

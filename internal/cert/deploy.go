@@ -114,15 +114,24 @@ func (s *service) DeployAuto(ctx context.Context, certID string) (*DeployReport,
 }
 
 func (s *service) deploy(ctx context.Context, certID string, onlyAuto bool) (*DeployReport, error) {
+	// 来源:自动铺发算 auto,手动发布算 manual;巡检那一轮由 CheckOnce 统一标记。
+	defSource := EventSourceManual
+	if onlyAuto {
+		defSource = EventSourceAuto
+	}
+	source := eventSource(ctx, defSource)
 	if s.pub == nil {
+		s.recordDeployFailure(ctx, certID, source, ErrPublisherUnconfigured)
 		return nil, ErrPublisherUnconfigured
 	}
 	bundle, err := s.Bundle(ctx, certID)
 	if err != nil {
+		s.recordDeployFailure(ctx, certID, source, err)
 		return nil, err
 	}
 	targets, err := s.store.listTargets(ctx, certID)
 	if err != nil {
+		s.recordDeployFailure(ctx, certID, source, err)
 		return nil, err
 	}
 	report := &DeployReport{CertID: certID}
@@ -134,7 +143,53 @@ func (s *service) deploy(ctx context.Context, certID string, onlyAuto bool) (*De
 		res := s.publishTo(ctx, t, bundle)
 		report.Results = append(report.Results, res)
 	}
+	s.recordDeployEvent(ctx, certID, source, report, onlyAuto)
 	return report, nil
+}
+
+// recordDeployFailure 记一次「压根没发起来」的发布(没接发布能力 / 证书没正文 / 落点读不出来)。
+func (s *service) recordDeployFailure(ctx context.Context, certID, source string, cause error) {
+	if inCheckRound(ctx) {
+		return
+	}
+	s.recordEvent(ctx, certID, EventKindDeploy, source, false, "发布未做成", humanErr(cause), time.Time{})
+}
+
+// recordDeployEvent 记一次发布结果:成功几个落点、失败几个、失败在哪。
+//
+// 巡检那一轮不记:CheckOnce 会把「续期 + 自动铺发」写成一条汇总事件。
+func (s *service) recordDeployEvent(ctx context.Context, certID, source string, report *DeployReport, onlyAuto bool) {
+	if inCheckRound(ctx) {
+		return
+	}
+	deployed, failed := report.Deployed(), report.Failed()
+	var summary string
+	switch {
+	case len(report.Results) == 0 && onlyAuto:
+		summary = "没有配置自动铺发的落点"
+	case len(report.Results) == 0:
+		summary = "没有可发布的落点"
+	case failed == 0:
+		summary = fmt.Sprintf("发布成功:已铺发 %d 个落点", deployed)
+	default:
+		summary = fmt.Sprintf("发布完成:已铺发 %d 个落点,%d 个失败", deployed, failed)
+	}
+	s.recordEvent(ctx, certID, EventKindDeploy, source, failed == 0, summary, deployEventDetail(report), time.Time{})
+}
+
+// deployEventDetail 把失败落点列出来(最多 3 条):路径 + 原因,不含任何密钥与指令正文。
+func deployEventDetail(report *DeployReport) string {
+	fails := make([]string, 0, 3)
+	for _, r := range report.Results {
+		if r.OK {
+			continue
+		}
+		if len(fails) >= 3 {
+			break
+		}
+		fails = append(fails, fmt.Sprintf("%s:%s", r.CertPath, r.Error))
+	}
+	return strings.Join(fails, "; ")
 }
 
 // publishTo 跑完一个落点的发布并回写结果。

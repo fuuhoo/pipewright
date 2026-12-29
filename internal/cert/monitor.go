@@ -76,6 +76,14 @@ func (s *service) CheckOnce(ctx context.Context, notifier Notifier) (*CheckRepor
 	if err != nil {
 		return nil, err
 	}
+	// 这一轮整批打上来源与「巡检中」标记:来源决定流水上写自动还是手动,
+	// 「巡检中」让内部的 Issue / DeployAuto 不再各写一条(一张证书一轮只留一条汇总)。
+	source := EventSourceAuto
+	if notifier == nil {
+		source = EventSourceManual
+	}
+	ctx = withEventSource(ctx, source)
+	ctx = withCheckRound(ctx)
 	now := s.now().UTC()
 	rep := &CheckReport{}
 	for _, r := range rows {
@@ -93,6 +101,8 @@ func (s *service) CheckOnce(ctx context.Context, notifier Notifier) (*CheckRepor
 			if err := s.store.markCertChecked(ctx, c.ID, now, c.Status); err != nil {
 				return rep, err
 			}
+			s.recordEvent(ctx, c.ID, EventKindCheck, source, true,
+				fmt.Sprintf("检查正常:剩余 %d 天,未进入续期窗口", c.DaysLeft(now)), "", c.NotAfter)
 			continue
 		}
 
@@ -105,6 +115,8 @@ func (s *service) CheckOnce(ctx context.Context, notifier Notifier) (*CheckRepor
 			if err := s.remind(ctx, notifier, &c, MonitorExpiring, item.Detail, now); err != nil {
 				return rep, err
 			}
+			s.recordEvent(ctx, c.ID, EventKindCheck, source, false,
+				fmt.Sprintf("需要人工处理:剩余 %d 天", item.DaysLeft), item.Detail, c.NotAfter)
 			continue
 		}
 
@@ -120,6 +132,8 @@ func (s *service) CheckOnce(ctx context.Context, notifier Notifier) (*CheckRepor
 			if err := s.remind(ctx, notifier, &c, MonitorRenewFailed, item.Detail, now); err != nil {
 				return rep, err
 			}
+			s.recordEvent(ctx, c.ID, EventKindCheck, source, false,
+				fmt.Sprintf("自动续期失败:剩余 %d 天", item.DaysLeft), item.Detail, c.NotAfter)
 			continue
 		}
 
@@ -137,6 +151,9 @@ func (s *service) CheckOnce(ctx context.Context, notifier Notifier) (*CheckRepor
 			Status: updated.Status, NotAfter: updated.NotAfter, DaysLeft: item.DaysLeft,
 			Message: fmt.Sprintf("%s;%s", item.Detail, item.Deploy),
 		})
+		s.recordEvent(ctx, updated.ID, EventKindCheck, source, true,
+			fmt.Sprintf("续期成功,有效期至 %s", updated.NotAfter.Format("2006-01-02")),
+			item.Detail+";"+item.Deploy, updated.NotAfter)
 	}
 	return rep, nil
 }

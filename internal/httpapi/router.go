@@ -1098,6 +1098,7 @@ func New(webFS fs.FS, authn auth.Authenticator, opts ...Option) http.Handler {
 		ar.Post("/certs/{id}/renew-window", makeSetRenewWindowHandler(cs, aud, authn))
 		ar.Get("/certs/{id}/bundle", makeCertBundleHandler(cs, aud, authn))
 		ar.Get("/certs/{id}/targets", makeListCertTargetsHandler(cs))
+		ar.Get("/certs/{id}/events", makeListCertEventsHandler(cs))
 		ar.Post("/certs/{id}/targets", makeAddCertTargetHandler(cs, o.access, aud, authn))
 		ar.Put("/certs/{id}/targets/{targetId}", makeUpdateCertTargetHandler(cs, o.access, aud, authn))
 		ar.Delete("/certs/{id}/targets/{targetId}", makeDeleteCertTargetHandler(cs, o.access, aud, authn))

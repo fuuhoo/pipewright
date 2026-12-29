@@ -250,11 +250,13 @@ func (s *service) Issue(ctx context.Context, id string) (*Certificate, error) {
 	res, err := s.issueWithRetry(ctx, r)
 	if err != nil {
 		s.markIssueFailure(ctx, r, err)
+		s.recordIssueEvent(ctx, r, false, humanErr(err))
 		return nil, err
 	}
 	sealed, err := s.sealKey(res.keyPEM)
 	if err != nil {
 		s.markIssueFailure(ctx, r, err)
+		s.recordIssueEvent(ctx, r, false, humanErr(err))
 		return nil, err
 	}
 	now := s.now().UTC()
@@ -274,10 +276,36 @@ func (s *service) Issue(ctx context.Context, id string) (*Certificate, error) {
 	r.LastError = ""
 	r.UpdatedAt = now
 	if err := s.store.updateCert(ctx, r); err != nil {
+		s.recordIssueEvent(ctx, r, false, humanErr(err))
 		return nil, err
 	}
+	s.recordIssueEvent(ctx, r, true, "")
 	out := r.Certificate
 	return &out, nil
+}
+
+// recordIssueEvent 记一次签发/续期流水。
+//
+// 巡检那一轮不记:巡检会自己给这张证书写一条「检查」汇总事件(含续期与自动铺发结果),
+// 这里再记一条就成了同一件事说三遍。
+func (s *service) recordIssueEvent(ctx context.Context, r *certRow, ok bool, reason string) {
+	if inCheckRound(ctx) {
+		return
+	}
+	renewal := !r.NotAfter.IsZero()
+	verb := "签发"
+	if renewal {
+		verb = "续期"
+	}
+	summary := verb + "成功,有效期至 " + r.NotAfter.Format("2006-01-02")
+	if !ok {
+		summary = verb + "失败"
+	}
+	detail := reason
+	if ok && r.Issuer != "" {
+		detail = "签发机构:" + r.Issuer
+	}
+	s.recordEvent(ctx, r.ID, EventKindIssue, eventSource(ctx, EventSourceManual), ok, summary, detail, r.NotAfter)
 }
 
 // issueWithRetry 在签发失败时自动重试,最多 s.issueRetries 次(默认 IssueMaxRetries)。
